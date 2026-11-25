@@ -12,8 +12,8 @@
   "fireworks-ai": "fireworks",
   "gemini-apps": "gemini",
   "groqcloud": "groq",
+  "llm-proxy": "llmproxy",
   "nous": "nousresearch",
-  "qwencloud": "qwen",
   "typesafe": "typesafeai",
   "vertex-ai": "vertexai"
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Bundle provider-icons 1.2.0. Lobot, API Store, TrustedRouter and Qwen Cloud have their own marks; Claude Platform, Google Developer, SiliconFlow and Trae CN use the Claude, Google, SiliconCloud and Trae marks with their colour versions; LLM Proxy shows its own chain mark instead of the OpenAI logo. 123 providers now take their icon from the library, up from 116.
+
 ## 2.4.2 - 2026-11-24
 
 - Codex requests on the Fast or Ultrafast service tier are priced at OpenAI's published rates instead of Standard: Fast 2× on GPT-6 and GPT-6.x (2× or 2.5× on GPT-5.x up to 272K input tokens), Ultrafast 6× on GPT-6 Astra and GPT-6.1 Sol and 3× on GPT-6.2 Astra and Sol until 2027-03-01 08:00 UTC, then 6×. The tier comes from each rollout's thread settings; a turn that sees two tiers stays Standard and subagents do not inherit a parent's tier. Ultrafast on a model without a published rate shows no cost. The local log cache rebuilds once (cache v15).

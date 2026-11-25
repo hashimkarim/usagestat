@@ -234,7 +234,10 @@ test('logo choices contain only the provider and its published family variants',
   const raw=JSON.parse(source.split('export const catalog = ')[1].trim().replace(/;$/,''));
   const catalog={aliases:raw.aliases,icons:Object.entries(raw.icons).map(([id,icon])=>({id,...icon}))};
   assert.deepEqual(settings.iconChoices(catalog,'claude').map(icon=>icon.id),['claude','anthropic','claudecode']);
-  assert.deepEqual(settings.iconChoices(catalog,'gemini-cli').map(icon=>icon.id),['gemini']);
+  assert.deepEqual(settings.iconChoices(catalog,'gemini-cli').map(icon=>icon.id),
+    ['gemini','aistudio','colab','deepmind','geminicli','gemma','google','googlecloud','notebooklm','vertexai']);
+  assert.deepEqual(settings.iconChoices(catalog,'qwencloud').map(icon=>icon.id),['qwencloud','qwen']);
+  assert.deepEqual(settings.iconChoices(catalog,'muse').map(icon=>icon.id),['muse','meta','metaai']);
   assert.deepEqual(settings.iconChoices(catalog,'copilot').map(icon=>icon.id),['copilot','githubcopilot']);
   assert.deepEqual(settings.iconChoices(catalog,'typesafe'),[]);
   assert.ok(!settings.iconChoices(catalog,'codex').some(icon=>icon.id==='gemini'));

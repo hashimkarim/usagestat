@@ -10,6 +10,7 @@ const plugins = fileURLToPath(new URL('../plugins/', import.meta.url));
 // so a downloaded icon library reaches these providers too.
 const aliases = JSON.parse(fs.readFileSync(new URL('../crates/usagestat-daemon/src/provider-icon-aliases.json', import.meta.url), 'utf8'));
 const check = process.argv.includes('--check');
+const {version} = JSON.parse(fs.readFileSync(new URL('../plugins/_provider-icons/package.json', import.meta.url), 'utf8'));
 let count = 0;
 for (const id of fs.readdirSync(plugins).sort()) {
   const dir = path.join(plugins, id);
@@ -28,4 +29,4 @@ for (const id of fs.readdirSync(plugins).sort()) {
   }
   count++;
 }
-console.log(`${check ? 'Checked' : 'Updated'} ${count} providers from @agenticdriver/provider-icons 1.1.0`);
+console.log(`${check ? 'Checked' : 'Updated'} ${count} providers from @agenticdriver/provider-icons ${version}`);

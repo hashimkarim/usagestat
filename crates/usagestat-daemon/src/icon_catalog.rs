@@ -13,7 +13,7 @@ use std::sync::{Arc, RwLock};
 use usagestat_core::ProviderSummary;
 
 const BUNDLED_MANIFEST: &str = include_str!("../../../plugins/_provider-icons/manifest.json");
-const BUNDLED_VERSION: &str = "1.1.0";
+const BUNDLED_VERSION: &str = "1.2.0";
 /// Provider IDs whose mark has another name, shared with tools/provider-icons.mjs.
 const PROVIDER_ALIASES: &str = include_str!("provider-icon-aliases.json");
 const LATEST_RELEASE: &str =
