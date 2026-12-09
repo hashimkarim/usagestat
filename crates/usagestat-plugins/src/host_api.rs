@@ -1445,10 +1445,11 @@ fn inject_utils(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                         return space + letter.toUpperCase();
                     });
                 },
-                dollars: function(value) {
-                    var n = Number(value);
+                // Cents in, dollars out, as upstream plugins expect.
+                dollars: function(cents) {
+                    var n = Number(cents);
                     if (!Number.isFinite(n)) return 0;
-                    return Math.round(n * 100) / 100;
+                    return Math.round(n) / 100;
                 }
             };
 

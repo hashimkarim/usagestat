@@ -781,7 +781,7 @@
       }))
 
       if (typeof pu.bonusSpend === "number" && pu.bonusSpend > 0) {
-        lines.push(ctx.line.text({ label: "Bonus spend", value: "$" + String(ctx.fmt.dollars(pu.bonusSpend)) }))
+        lines.push(ctx.line.text({ label: "Bonus spend", value: "$" + ctx.fmt.dollars(pu.bonusSpend).toFixed(2) }))
       }
     } else {
       lines.push(ctx.line.progress({
@@ -850,11 +850,10 @@
         const remaining = remainingField ? readFiniteNumber(su[remainingField]) : NaN
         const used = onDemandSpendCents(reported(spentFields), limit,
           Number.isFinite(remaining) ? remaining : null, reported(fallbackFields))
-        // Spend-limit fields are cents; the local fmt.dollars only rounds.
         lines.push(ctx.line.progress({
           label: "On-demand",
-          used: ctx.fmt.dollars(used / 100),
-          limit: ctx.fmt.dollars(limit / 100),
+          used: ctx.fmt.dollars(used),
+          limit: ctx.fmt.dollars(limit),
           format: { kind: "dollars" },
         }))
       }
@@ -895,9 +894,9 @@
     var limitCents = readFiniteNumber(monthly.limitCents)
     if (limitCents === 0) return
     var usedCents = readFiniteNumber(monthly.usedCents)
-    var used = Number.isFinite(usedCents) ? Math.max(0, usedCents) / 100 : 0
+    var used = Number.isFinite(usedCents) ? Math.max(0, usedCents) : 0
     if (!Number.isFinite(limitCents) || limitCents < 0) {
-      lines.push(ctx.line.text({ label: "On-demand", value: "$" + used.toFixed(2) }))
+      lines.push(ctx.line.text({ label: "On-demand", value: "$" + (used / 100).toFixed(2) }))
       return
     }
     var resetsAt = ctx.util.toIso(monthly.resetsAt)
@@ -905,7 +904,7 @@
     var opts = {
       label: "On-demand",
       used: ctx.fmt.dollars(used),
-      limit: ctx.fmt.dollars(limitCents / 100),
+      limit: ctx.fmt.dollars(limitCents),
       format: { kind: "dollars" },
     }
     if (resetsAt) opts.resetsAt = resetsAt

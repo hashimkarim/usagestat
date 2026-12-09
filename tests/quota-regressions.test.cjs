@@ -327,7 +327,7 @@ test('Cursor Teams prioritizes independent model pools without inventing a combi
   assert.equal(metric(result,'Total usage').format.kind,'percent');
 });
 test('Cursor Teams keeps legacy dollar usage when zero pools are placeholders',()=>{
-  const result=cursorTeam({limit:20,totalSpend:7,autoPercentUsed:0,apiPercentUsed:0}).probe();
+  const result=cursorTeam({limit:2000,totalSpend:700,autoPercentUsed:0,apiPercentUsed:0}).probe();
   assert.equal(metric(result,'Total usage').used,7);
   assert.equal(metric(result,'Total usage').limit,20);
   assert.equal(metric(result,'Total usage').format.kind,'dollars');
@@ -452,4 +452,10 @@ test("ccusage still serves a log root the host does not summarize", () => {
   });
   assert.equal(metric(app.probe(), "Today").value, "$1.00 · 10 tokens");
   assert.equal(app.ingested.length, 1);
+});
+test('Cursor Teams dollar usage converts cents once',()=>{
+  const result=cursorTeam({limit:5000,totalSpend:1234,bonusSpend:250,autoPercentUsed:0,apiPercentUsed:0}).probe();
+  assert.equal(metric(result,'Total usage').used,12.34);
+  assert.equal(metric(result,'Total usage').limit,50);
+  assert.equal(result.lines.find(line=>line.label==='Bonus spend').value,'$2.50');
 });
