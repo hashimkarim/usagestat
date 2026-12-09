@@ -850,10 +850,11 @@
         const remaining = remainingField ? readFiniteNumber(su[remainingField]) : NaN
         const used = onDemandSpendCents(reported(spentFields), limit,
           Number.isFinite(remaining) ? remaining : null, reported(fallbackFields))
+        // Spend-limit fields are cents; the local fmt.dollars only rounds.
         lines.push(ctx.line.progress({
           label: "On-demand",
-          used: ctx.fmt.dollars(used),
-          limit: ctx.fmt.dollars(limit),
+          used: ctx.fmt.dollars(used / 100),
+          limit: ctx.fmt.dollars(limit / 100),
           format: { kind: "dollars" },
         }))
       }

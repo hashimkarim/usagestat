@@ -53,6 +53,16 @@ test("Claude shows uncapped extra usage as this month's spend, including $0", ()
   assert.equal(metric(capped, "Extra usage spent").value, "$0 / $50 (0% used, resets Oct 1)");
 });
 
+test("Claude keeps the last spend reading on hourly reset-grant polls that skip spend", () => {
+  const first = oauth({ ...quota, extra_usage: { is_enabled: true, used_credits: 1250, monthly_limit: null } });
+  first.probe();
+  const later = load("claude", { credentials, files: Object.fromEntries(first.files), now: "2026-09-05T13:10:00Z", request: (req) => {
+    if (req.url.includes("/oauth/usage")) assert.ok(req.url.includes("skip_spend=1"));
+    return response({ ...quota, extra_usage: { is_enabled: true, used_credits: 0, monthly_limit: null } });
+  } });
+  assert.equal(metric(later.probe(), "Extra usage spent").value, "$12.50 this month (resets Oct 1)");
+});
+
 test("Claude labels Max tiers as Max or Ultra and Enterprise extra usage as Spend", () => {
   const plan = (type, tier) => oauth(quota, { profile: { organization_type: type, rate_limit_tier: tier } }).probe().plan;
   assert.equal(plan("claude_max", "default_claude_max_5x"), "Max");

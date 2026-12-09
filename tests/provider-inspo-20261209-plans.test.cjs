@@ -234,7 +234,7 @@ test("OpenCode Go falls back to OPENCODE_API_KEY after local sign-ins", () => {
 test("Cursor on-demand spend prefers reported spend over limit minus remaining", () => {
   const result = cursorMerged(null, { merged: false,
     spendLimitUsage: { individualLimit: 2000, individualUsed: 700, individualRemaining: 100 } }).probe();
-  assert.equal(metric(result, "On-demand").used, 700);
+  assert.equal(metric(result, "On-demand").used, 7);
   const derived = cursorMerged(null, { merged: false, spendLimitUsage: { individualLimit: 5000, individualRemaining: 4000 } }).probe();
-  assert.equal(metric(derived, "On-demand").used, 1000);
+  assert.equal(metric(derived, "On-demand").used, 10);
 });

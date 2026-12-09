@@ -696,6 +696,13 @@
         addUsageWindowLines(ctx,data,validLines)
         if (!validLines.length) return response
         if (userAgent.cacheUpdate) writeLiveUsageCache(ctx, userAgent.cacheUpdate)
+        const previousSpend = cache && cache.usageData && cache.usageData.extra_usage
+        if (checkGrants && previousSpend) {
+          // skip_spend=1 omits spend, so keep the last full reading's extra
+          // usage rather than showing an uncapped account's spend as $0.
+          data.extra_usage = previousSpend
+          response.bodyText = JSON.stringify(data)
+        }
         if (checkGrants || data.cedar_ember) {
           writeLiveUsageCache(ctx, {resetGrantsCheckedAtMs:now,resetGrantsBlock: data.cedar_ember || null})
         } else if (cache && cache.resetGrantsBlock) {
