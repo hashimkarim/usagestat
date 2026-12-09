@@ -1,5 +1,6 @@
 (function () {
   var API_URL = "https://api.venice.ai/api/v1/billing/balance";
+  var RATE_LIMITS_URL = "https://api.venice.ai/api/v1/api_keys/rate_limits";
 
   function loadApiKey(ctx) {
     if (Object.prototype.hasOwnProperty.call(ctx.provider || {}, 'apiKey')) return ctx.provider.apiKey;
@@ -9,6 +10,40 @@
     return null;
   }
 
+  function optionalNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    var n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : NaN;
+    if (!Number.isFinite(n)) throw "Could not parse Venice balance response.";
+    return n;
+  }
+
+  function formatUsd(value) {
+    return (value < 0 ? "-$" : "$") + Math.abs(value).toFixed(2) + " USD";
+  }
+
+  function keyBalance(ctx, headers) {
+    var fallback = ctx.util.requestJson({ method: "GET", url: RATE_LIMITS_URL, headers: headers, timeoutMs: 15000 });
+    if (ctx.util.isAuthStatus(fallback.resp.status)) throw "API key invalid or expired.";
+    if (fallback.resp.status < 200 || fallback.resp.status >= 300) {
+      throw "Venice API error (HTTP " + fallback.resp.status + ").";
+    }
+    var data = fallback.json && fallback.json.data;
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        typeof data.accessPermitted !== "boolean" ||
+        !data.balances || typeof data.balances !== "object" || Array.isArray(data.balances)) {
+      throw "Could not parse Venice balance response.";
+    }
+    // rate_limits omits the consumption currency. Venice spends DIEM before USD.
+    var diem = optionalNumber(data.balances.DIEM);
+    var usd = optionalNumber(data.balances.USD);
+    return {
+      canConsume: data.accessPermitted,
+      consumptionCurrency: diem !== null && diem > 0 ? "DIEM" : usd !== null ? "USD" : null,
+      balances: { diem: diem, usd: usd },
+      diemEpochAllocation: null,
+    };
+  }
+
   function probe(ctx) {
     if (ctx.sourceMode === 'web') return webUsage(ctx);
     var apiKey = loadApiKey(ctx);
@@ -16,34 +51,41 @@
       throw "Venice API key not found. Set VENICE_API_KEY.";
     }
 
-    var result = ctx.util.requestJson({
-      method: "GET",
-      url: API_URL,
-      headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" },
-      timeoutMs: 15000,
-    });
+    var headers = { Authorization: "Bearer " + apiKey, Accept: "application/json" };
+    var result = ctx.util.requestJson({ method: "GET", url: API_URL, headers: headers, timeoutMs: 15000 });
 
+    var json;
     if (ctx.util.isAuthStatus(result.resp.status)) {
-      throw "API key invalid or expired.";
-    }
-    if (result.resp.status < 200 || result.resp.status >= 300) {
+      // Billing needs an Admin key; inference keys still read their balance here.
+      json = keyBalance(ctx, headers);
+    } else if (result.resp.status < 200 || result.resp.status >= 300) {
       throw "Venice API error (HTTP " + result.resp.status + ").";
+    } else {
+      json = result.json;
     }
-    if (!result.json) throw "Could not parse Venice balance response.";
+    if (!json || typeof json !== "object" || Array.isArray(json)) throw "Could not parse Venice balance response.";
 
-    var json = result.json;
     var canConsume = json.canConsume !== false;
-    var currency = (json.consumptionCurrency || "").toUpperCase();
+    var currency = typeof json.consumptionCurrency === "string" ? json.consumptionCurrency.toUpperCase() : "";
     var balances = json.balances || {};
-    var diem = typeof balances.diem === "number" ? balances.diem : null;
-    var usd = typeof balances.usd === "number" ? balances.usd : null;
-    var epochAlloc = typeof json.diemEpochAllocation === "number" ? json.diemEpochAllocation : null;
-
+    var diem = optionalNumber(balances.diem);
+    var usd = optionalNumber(balances.usd);
+    var epochAlloc = optionalNumber(json.diemEpochAllocation);
     var lines = [];
 
     if (!canConsume) {
-      lines.push(ctx.line.badge({ label: "Balance", text: "Balance unavailable for API calls", color: "#ef4444" }));
-      return { lines: lines };
+      // Blocked keys keep their known balance; the full bar shows API calls are refused.
+      var knownUsd = usd !== null && (currency === "USD" || diem === null);
+      var known = knownUsd ? formatUsd(usd) : diem !== null ? "DIEM " + diem.toFixed(2) : null;
+      if (known === null) {
+        lines.push(ctx.line.badge({ label: "Balance", text: "Balance unavailable for API calls", color: "#ef4444" }));
+        return { source: 'api', lines: lines };
+      }
+      lines.push(ctx.line.progress({
+        label: "Balance", used: 100, limit: 100, format: { kind: "percent" },
+        detail: known + " (unavailable for API calls)",
+      }));
+      return { source: 'api', lines: lines };
     }
 
     if (currency === "USD" && usd !== null && usd > 0) {

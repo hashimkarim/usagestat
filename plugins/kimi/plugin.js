@@ -372,6 +372,11 @@
     }
     const result = enrichMembership(ctx, {source,plan:parsePlanLabel(data),lines}, token)
     if (result.lines.length === 0) throw "Kimi usage response did not contain measurable quota counters."
+    // Unused Code windows do not establish monthly headroom when the shared pool is missing.
+    if (!result.lines.some(line => line.label === "Monthly")) {
+      result.lines.push(ctx.line.text({label:"Total usage",value:"Unavailable",
+        subtitle:"Total usage is unavailable. Sign in to Kimi in a browser or the Desktop app, then refresh."}))
+    }
     return result
   }
 

@@ -115,11 +115,14 @@
     const currentUsage = first(raw[config.preciseCurrent], raw[config.current])
     const usageLimit = first(raw[config.preciseLimit], raw[config.limit])
     if (currentUsage === null || usageLimit === null || usageLimit <= 0) return null
+    if (currentUsage < 0) return null
+    const name = [raw.displayName, raw.bonusCode, raw.description]
+      .map((value) => typeof value === "string" ? value.trim() : "").find(Boolean)
     return {
       currentUsage,
       usageLimit,
       expiryDate: iso(ctx, raw[config.expiryA] || raw[config.expiryB]),
-      displayName: typeof raw.displayName === "string" && raw.displayName.trim() ? raw.displayName.trim() : null,
+      displayName: name || null,
     }
   }
   function normalizeBreakdown(ctx, raw) {
@@ -135,9 +138,9 @@
           .map((item) =>
             normalizePool(ctx, item, {
               current: "currentUsage",
-              preciseCurrent: null,
+              preciseCurrent: "currentUsageWithPrecision",
               limit: "usageLimit",
-              preciseLimit: null,
+              preciseLimit: "usageLimitWithPrecision",
               expiryA: "expiresAt",
               expiryB: "expiryDate",
               statusKey: "status",
@@ -350,8 +353,37 @@
     for (let i = 0; i < usageBreakdowns.length; i += 1) if (usageBreakdowns[i].type === "CREDIT") return usageBreakdowns[i]
     return usageBreakdowns.length ? usageBreakdowns[0] : null
   }
-  function pickBonusUsage(primary) {
-    return !primary ? null : primary.freeTrialUsage && primary.freeTrialUsage.usageLimit > 0 ? primary.freeTrialUsage : primary.bonuses && primary.bonuses.length ? primary.bonuses[0] : null
+  // The first unexpired grant drives the bonus bar; every grant also gets its own line.
+  function activeBonus(bonuses, nowMs) {
+    return bonuses.find((grant) => !grant.expiryDate || Date.parse(grant.expiryDate) > nowMs) || null
+  }
+  function pickBonusUsage(primary, nowMs) {
+    if (!primary) return null
+    if (primary.freeTrialUsage && primary.freeTrialUsage.usageLimit > 0) return primary.freeTrialUsage
+    return activeBonus(primary.bonuses || [], nowMs)
+  }
+  function creditNumber(value) {
+    return String(Math.round(value * 100) / 100)
+  }
+  function bonusGrantLines(ctx, bonuses, nowMs) {
+    const seen = {}
+    return bonuses.map((grant) => {
+      const remaining = Math.max(0, grant.usageLimit - grant.currentUsage)
+      const parts = ["of " + creditNumber(grant.usageLimit)]
+      if (grant.expiryDate) {
+        const seconds = (Date.parse(grant.expiryDate) - nowMs) / 1000
+        parts.push(seconds > 0 ? "Expires " + grant.expiryDate.slice(0, 10) : "Expired")
+        // Approximate pace needed to spend the remaining grant before it expires.
+        if (seconds >= 1) parts.push("\u2248 " + creditNumber(remaining / (seconds / 86400)) + " credits/day")
+      }
+      const base = grant.displayName || "Bonus"
+      seen[base] = (seen[base] || 0) + 1
+      return ctx.line.text({
+        label: seen[base] > 1 ? base + " (" + seen[base] + ")" : base,
+        value: creditNumber(remaining) + " left",
+        subtitle: parts.join(" \u00b7 "),
+      })
+    })
   }
   function formatAge(nowMs, timestampMs) {
     if (!Number.isFinite(nowMs) || !Number.isFinite(timestampMs)) return null
@@ -368,7 +400,7 @@
     const lines = [primary.usageLimit > 0
       ? ctx.line.progress({ label: "Credits", used: primary.currentUsage, limit: primary.usageLimit, format: COUNT_FORMAT, resetsAt: primary.resetDate || undefined })
       : ctx.line.text({ label: "Credits", value: String(primary.currentUsage) + " used; no included credits" })]
-    const bonusUsage = pickBonusUsage(primary)
+    const bonusUsage = pickBonusUsage(primary, nowMs)
     if (bonusUsage) {
       lines.push(
         ctx.line.progress({
@@ -380,6 +412,7 @@
         })
       )
     }
+    if (primary.bonuses && primary.bonuses.length) lines.push(...bonusGrantLines(ctx, primary.bonuses, nowMs))
     if (snapshot.overageEnabled !== null) lines.push(ctx.line.badge({ label: "Overages", text: snapshot.overageEnabled ? "Enabled" : "Disabled" }))
     if (primary.overageUsed !== null && primary.overageUsed !== undefined) {
       if (snapshot.overageEnabled === true && primary.overageCap > 0) {

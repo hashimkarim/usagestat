@@ -122,6 +122,12 @@
     }
   }
 
+  function signedCents(value) {
+    if (typeof value !== "string" || !/^-?\d+$/.test(value)) return null;
+    var parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+
   function probe(ctx) {
     var key = apiKey(ctx);
     if (!key) throw "Missing xAI Management API key. Set XAI_MANAGEMENT_API_KEY or provider apiKey.";
@@ -139,9 +145,14 @@
     try {
       var preview = ctx.util.requestJson({method:'GET',url:BASE_URL+'/v1/billing/teams/'+encodeURIComponent(id)+'/postpaid/invoice/preview',
         headers:{Authorization:'Bearer '+key,Accept:'application/json'},timeoutMs:5000});
-      var cents = preview.json && preview.json.coreInvoice && preview.json.coreInvoice.amountAfterVat;
-      if (preview.resp.status>=200 && preview.resp.status<300 && typeof cents==='string' && /^-?\d+$/.test(cents) && Number.isSafeInteger(Number(cents)))
-        metrics.push(ctx.line.text({label:'Live remaining (est.)',value:'$'+(balance-Number(cents)/100).toFixed(2),
+      var invoice = preview.json && preview.json.coreInvoice;
+      var dueCents = signedCents(invoice && invoice.amountAfterVat);
+      // prepaidCreditsUsed.val is negative cents ("-7" = 7 cents consumed); absent means none used.
+      var prepaid = invoice && invoice.prepaidCreditsUsed;
+      var prepaidCents = prepaid === undefined || prepaid === null ? 0 : signedCents(prepaid.val);
+      var spentCents = dueCents === null || prepaidCents === null ? null : dueCents - prepaidCents;
+      if (preview.resp.status>=200 && preview.resp.status<300 && spentCents !== null && Number.isSafeInteger(spentCents))
+        metrics.push(ctx.line.text({label:'Live remaining (est.)',value:'$'+(balance-spentCents/100).toFixed(2),
           subtitle:'Prepaid balance less the current invoice preview; not a settled charge.'}));
     } catch (_) {ctx.host.log.warn('xAI invoice preview unavailable');}
 

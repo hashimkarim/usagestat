@@ -1,7 +1,7 @@
 (function () {
   const KEYCHAIN_SERVICE = "OpenUsage-copilot";
-  const GH_KEYCHAIN_SERVICE = "gh:github.com";
-  const DEFAULT_USAGE_URL = "https://api.github.com/copilot_internal/user";
+  const DEFAULT_GITHUB_HOST = "github.com";
+  const INVALID_HOST_MESSAGE = "GH_HOST must be github.com or a GitHub Enterprise address like octocorp.ghe.com.";
   const BUDGETS_URL = "https://github.com/settings/billing/budgets";
   const COPILOT_PRODUCT_ID = "copilot";
   const COPILOT_PREMIUM_REQUEST_SKU = "copilot_premium_request";
@@ -13,6 +13,37 @@
     COPILOT_AGENT_PREMIUM_REQUEST_SKU,
     SPARK_PREMIUM_REQUEST_SKU,
   ];
+
+  // GH_HOST selects GitHub Enterprise on GHE.com; a bare name means <name>.ghe.com.
+  function normalizeGitHubHost(raw) {
+    let host = String(raw).trim().toLowerCase();
+    const scheme = host.indexOf("://");
+    if (scheme !== -1) host = host.slice(scheme + 3);
+    const cut = host.search(/[/?#]/);
+    if (cut !== -1) host = host.slice(0, cut);
+    if (!host || host === "github.com" || host === "www.github.com") return DEFAULT_GITHUB_HOST;
+    if (host.indexOf(".") === -1) host += ".ghe.com";
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/.test(host)) return null;
+    return host;
+  }
+
+  function resolveHost(ctx) {
+    const raw = ctx.host.env.get("GH_HOST");
+    if (!raw || !String(raw).trim()) return DEFAULT_GITHUB_HOST;
+    const host = normalizeGitHubHost(raw);
+    if (!host) throw INVALID_HOST_MESSAGE;
+    return host;
+  }
+
+  function apiUrl(host, path) {
+    return "https://api." + host + path;
+  }
+
+  // Cached tokens remember their host so a github.com token never reaches GHE.com or vice versa.
+  function cachedTokenMatches(parsed, host) {
+    const cachedHost = parsed.domain ? normalizeGitHubHost(parsed.domain) : DEFAULT_GITHUB_HOST;
+    return cachedHost === host;
+  }
 
   function readJson(ctx, path) {
     try {
@@ -33,16 +64,17 @@
     }
   }
 
-  function saveToken(ctx, token) {
+  function saveToken(ctx, token, host) {
+    const payload = host && host !== DEFAULT_GITHUB_HOST ? { token: token, domain: host } : { token: token };
     try {
       ctx.host.keychain.writeGenericPassword(
         KEYCHAIN_SERVICE,
-        JSON.stringify({ token: token }),
+        JSON.stringify(payload),
       );
     } catch (e) {
       ctx.host.log.warn("keychain write failed: " + String(e));
     }
-    writeJson(ctx, ctx.app.pluginDataDir + "/auth.json", { token: token });
+    writeJson(ctx, ctx.app.pluginDataDir + "/auth.json", payload);
   }
 
   function clearCachedToken(ctx) {
@@ -54,12 +86,12 @@
     writeJson(ctx, ctx.app.pluginDataDir + "/auth.json", null);
   }
 
-  function loadTokenFromKeychain(ctx) {
+  function loadTokenFromKeychain(ctx, host) {
     try {
       const raw = ctx.host.keychain.readGenericPassword(KEYCHAIN_SERVICE);
       if (raw) {
         const parsed = ctx.util.tryParseJson(raw);
-        if (parsed && parsed.token) {
+        if (parsed && parsed.token && cachedTokenMatches(parsed, host)) {
           ctx.host.log.info("token loaded from OpenUsage keychain");
           return { token: parsed.token, source: "keychain" };
         }
@@ -70,9 +102,9 @@
     return null;
   }
 
-  function loadTokenFromGhCli(ctx) {
+  function loadTokenFromGhCli(ctx, host) {
     try {
-      const raw = ctx.host.keychain.readGenericPassword(GH_KEYCHAIN_SERVICE);
+      const raw = ctx.host.keychain.readGenericPassword("gh:" + host);
       if (raw) {
         let token = raw;
         if (
@@ -92,12 +124,12 @@
     return null;
   }
 
-  function loadTokenFromGhCommand(ctx) {
+  function loadTokenFromGhCommand(ctx, host) {
     try {
       if (!ctx.host.command || typeof ctx.host.command.run !== "function") return null;
       const result = ctx.host.command.run({
         program: "gh",
-        args: ["auth", "token"],
+        args: ["auth", "token", "--hostname", host],
         timeoutMs: 10000,
       });
       if (result && result.status === 0 && typeof result.stdout === "string") {
@@ -116,9 +148,9 @@
     return null;
   }
 
-  function loadTokenFromStateFile(ctx) {
+  function loadTokenFromStateFile(ctx, host) {
     const data = readJson(ctx, ctx.app.pluginDataDir + "/auth.json");
-    if (data && data.token) {
+    if (data && data.token && cachedTokenMatches(data, host)) {
       ctx.host.log.info("token loaded from state file");
       return { token: data.token, source: "state" };
     }
@@ -141,18 +173,18 @@
     return null;
   }
 
-  function loadToken(ctx) {
+  function loadToken(ctx, host) {
     return (
       loadTokenFromEnv(ctx) ||
-      loadTokenFromKeychain(ctx) ||
-      loadTokenFromGhCli(ctx) ||
-      loadTokenFromGhCommand(ctx) ||
-      loadTokenFromStateFile(ctx)
+      loadTokenFromKeychain(ctx, host) ||
+      loadTokenFromGhCli(ctx, host) ||
+      loadTokenFromGhCommand(ctx, host) ||
+      loadTokenFromStateFile(ctx, host)
     );
   }
 
-  function fetchUsage(ctx, token) {
-    const usageUrl = ctx.host.env.get("COPILOT_USAGE_URL") || DEFAULT_USAGE_URL;
+  function fetchUsage(ctx, token, host) {
+    const usageUrl = ctx.host.env.get("COPILOT_USAGE_URL") || apiUrl(host, "/copilot_internal/user");
     return ctx.util.request({
       method: "GET",
       url: usageUrl,
@@ -564,12 +596,12 @@
     return end - start.getTime();
   }
 
-  function fetchOrgBillingLines(ctx, token) {
+  function fetchOrgBillingLines(ctx, token, host) {
     const deadline = Date.now() + 3000;
     function get(path) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) return null;
-      const result = ctx.util.requestJson({ method: "GET", url: "https://api.github.com" + path,
+      const result = ctx.util.requestJson({ method: "GET", url: apiUrl(host, path),
         headers: { Authorization: "token " + token, Accept: "application/vnd.github+json", "User-Agent": "usagestat", "X-GitHub-Api-Version": "2022-11-28" }, timeoutMs: remaining });
       return result.resp.status === 200 ? result.json : null;
     }
@@ -589,8 +621,19 @@
     return result;
   }
 
+  // Token billing can keep a full legacy quota and zero credits after reporting overage.
+  function hasContradictoryZeroUsage(snapshot) {
+    return !!snapshot &&
+      Number(snapshot.overage_count) > 0 &&
+      snapshot.credits_used === 0 &&
+      snapshot.percent_remaining === 100 &&
+      Number.isFinite(snapshot.entitlement) && snapshot.entitlement > 0 &&
+      snapshot.remaining === snapshot.entitlement;
+  }
+
   function probe(ctx) {
-    const cred = loadToken(ctx);
+    const host = resolveHost(ctx);
+    const cred = loadToken(ctx, host);
     if (!cred) {
       throw "Not logged in. Run `gh auth login` first.";
     }
@@ -600,7 +643,7 @@
 
     let resp;
     try {
-      resp = fetchUsage(ctx, token);
+      resp = fetchUsage(ctx, token, host);
     } catch (e) {
       ctx.host.log.error("usage request exception: " + String(e));
       throw "Usage request failed. Check your connection.";
@@ -611,17 +654,17 @@
       if (source === "keychain") {
         ctx.host.log.info("cached token invalid, trying fallback sources");
         clearCachedToken(ctx);
-        const fallback = loadTokenFromGhCli(ctx);
+        const fallback = loadTokenFromGhCli(ctx, host);
         if (fallback) {
           try {
-            resp = fetchUsage(ctx, fallback.token);
+            resp = fetchUsage(ctx, fallback.token, host);
           } catch (e) {
             ctx.host.log.error("fallback usage request exception: " + String(e));
             throw "Usage request failed. Check your connection.";
           }
           if (resp.status >= 200 && resp.status < 300) {
             // Fallback worked, persist the new token
-            saveToken(ctx, fallback.token);
+            saveToken(ctx, fallback.token, host);
             token = fallback.token;
             source = fallback.source;
           }
@@ -644,13 +687,15 @@
 
     // Persist gh-cli token to OpenUsage keychain for future use
     if (source === "gh-cli" || source === "gh-command") {
-      saveToken(ctx, token);
+      saveToken(ctx, token, host);
     }
 
     const data = ctx.util.tryParseJson(resp.bodyText);
     if (data === null) {
       throw "Usage response invalid. Try again later.";
     }
+
+    if (data && data.access_type_sku === "subscription_ended") throw "Copilot subscription ended";
 
     ctx.host.log.info("usage fetch succeeded");
 
@@ -662,8 +707,14 @@
 
     // Paid tier: quota_snapshots
     const snapshots = data.quota_snapshots;
+    const premiumUnavailable = data.token_based_billing === true &&
+      hasContradictoryZeroUsage(snapshots && snapshots.premium_interactions);
+    if (premiumUnavailable) {
+      lines.push(ctx.line.text({ label: "Credits", value: "Unavailable",
+        subtitle: "GitHub reported overage with zero credits used." }));
+    }
     if (snapshots) {
-      const premiumLine = makeProgressLine(
+      const premiumLine = premiumUnavailable ? null : makeProgressLine(
         ctx,
         "Credits",
         snapshots.premium_interactions,
@@ -699,18 +750,19 @@
       if (completionsLine) lines.push(completionsLine);
     }
 
-    const orgManaged = !lines.length && data.token_based_billing === true;
+    const orgManaged = data.token_based_billing === true && lines.length === (premiumUnavailable ? 1 : 0);
     if (orgManaged) {
       const credits = snapshots && snapshots.premium_interactions && snapshots.premium_interactions.credits_used;
-      if (Number.isFinite(credits) && credits > 0) lines.push(ctx.line.text({ label: "Credits", value: String(credits) + " credits" }));
+      if (!premiumUnavailable && Number.isFinite(credits) && credits > 0) lines.push(ctx.line.text({ label: "Credits", value: String(credits) + " credits" }));
       try {
-        lines.push(...fetchOrgBillingLines(ctx, token));
+        lines.push(...fetchOrgBillingLines(ctx, token, host));
       } catch (_) {
         ctx.host.log.warn("Copilot organization billing unavailable for this token");
       }
     }
 
-    try {
+    // Budget extras read github.com web settings; GHE.com accounts never receive those cookies.
+    if (host === DEFAULT_GITHUB_HOST) try {
       const budgetLines = fetchBudgetLines(ctx);
       for (let i = 0; i < budgetLines.length; i += 1) {
         lines.push(budgetLines[i]);

@@ -165,10 +165,28 @@
     return found.values().next().value
   }
 
-  function optionalAllowances(ctx, headers, cookie, csrf, lines) {
+  var EXPIRED = "Session expired. Update MISTRAL_COOKIE with fresh cookies from admin.mistral.ai."
+
+  // The host does not follow redirects, so an expired ory session arrives as
+  // a 3xx pointing at the Ory login flow.
+  function isLoginRedirect(resp) {
+    if (!resp || resp.status < 300 || resp.status > 399) return false
+    var headers = resp.headers || {}
+    var location = headers.location || headers.Location
+    return typeof location === 'string' &&
+      /^(?:https:)?\/\/auth\.mistral\.ai(?::443)?\/self-service\/login(?:[\/?#]|$)/i.test(location.trim())
+  }
+
+  function isSessionRejection(resp) {
+    return resp.status === 401 || resp.status === 403 || isLoginRedirect(resp)
+  }
+
+  function optionalAllowances(ctx, headers, cookie, csrf, lines, haveBilling, rejection) {
     var hasVibe = false
+    var hasBudget = false
     try {
       var page = ctx.host.http.request({method:'GET',url:BASE_URL+'/subscription',headers:headers,timeoutMs:3000})
+      if (isSessionRejection(page)) rejection.seen = true
       if (page.status === 200) subscriptionBudgets(page.bodyText).forEach(function(b,index){
         if (!b) return
         var used = b.limit*b.percent/100
@@ -177,13 +195,16 @@
         lines.push(ctx.line.progress({label:index?'Monthly Plan':'Included API',used:b.percent,limit:100,
           format:{kind:'percent'},resetsAt:reset || undefined,
           detail:b.currency+' '+used.toFixed(2)+' / '+b.limit.toFixed(2)}))
+        hasBudget = true
         if (index) hasVibe = true
       })
     } catch (_) {}
-    if (!hasVibe && csrf) try {
+    // Only reach the separate console origin once Admin returned usable data.
+    if (!hasVibe && csrf && (haveBilling || hasBudget)) try {
       var minimal = cookie.split(';').map(function(p){return p.trim()}).filter(function(p){return /^(csrftoken|ory_session_[^=]+)=/.test(p)}).join('; ')
       var url = 'https://console.mistral.ai/api-ui/trpc/billing.vibeUsage?batch=1&input='+encodeURIComponent(JSON.stringify({'0':{json:null,meta:{values:['undefined'],v:1}}}))
       var resp = ctx.host.http.request({method:'GET',url:url,headers:{Cookie:minimal,'X-CSRFTOKEN':csrf,Accept:'application/json'},timeoutMs:2000})
+      if (isSessionRejection(resp)) rejection.seen = true
       var vibe = resp.status===200 ? ctx.util.tryParseJson(resp.bodyText)?.[0]?.result?.data?.json : null
       if (typeof vibe?.usage_percentage==='number' && vibe.usage_percentage>=0 && vibe.usage_percentage<=100)
         lines.push(ctx.line.progress({label:'Monthly Plan',used:vibe.usage_percentage,limit:100,format:{kind:'percent'},resetsAt:ctx.util.toIso(vibe.reset_at) || undefined}))
@@ -191,6 +212,7 @@
     try {
       var credits = ctx.util.requestJson({method:'GET',url:BASE_URL+'/api/billing/credits',headers:headers,timeoutMs:2000})
       var data = credits.json
+      if (isSessionRejection(credits.resp)) rejection.seen = true
       if (credits.resp.status!==200 || typeof data?.wallet_amount!=='number' || !/^[A-Za-z]{3}$/.test(data.currency || '')) return
       var values = [data.wallet_amount,data.credit_notes_amount ?? 0,data.ongoing_usage_balance ?? 0]
       if (!values.every(function(n){return typeof n==='number'&&Number.isFinite(n)})) return
@@ -199,37 +221,7 @@
     } catch (_) {}
   }
 
-  function probe(ctx) {
-    var cookieHeader = getCookieHeader(ctx)
-    var csrf = extractCsrf(cookieHeader)
-    var my = currentMonthYear()
-
-    var headers = {
-      "Cookie": cookieHeader,
-      "Accept": "*/*",
-      "Origin": BASE_URL,
-      "Referer": BASE_URL + "/organization/usage",
-      "User-Agent": USER_AGENT,
-    }
-    if (csrf) headers["X-CSRFTOKEN"] = csrf
-
-    var result = ctx.util.requestJson({
-      method: "GET",
-      url: BASE_URL + "/api/billing/v2/usage?month=" + my.month + "&year=" + my.year,
-      headers: headers,
-      timeoutMs: 20000,
-    })
-
-    if (result.resp.status === 401 || result.resp.status === 403) {
-      throw "Session expired. Update MISTRAL_COOKIE with fresh cookies from admin.mistral.ai."
-    }
-    if (result.resp.status < 200 || result.resp.status >= 300) {
-      throw "Mistral API returned HTTP " + result.resp.status + "."
-    }
-
-    var billing = result.json
-    if (!billing) throw "Could not parse Mistral billing response."
-
+  function billingLines(ctx, billing) {
     var prices = buildPriceIndex(billing.prices)
     var currency = billing.currency || "EUR"
     var symbol = billing.currency_symbol || "€"
@@ -279,8 +271,71 @@
         subtitle: completeCost ? undefined : "Partial total: some billing rows have no matching price." }),
       ctx.line.text({ label: "Tokens", value: tokenDetail }),
     ]
+    return lines
+  }
 
-    optionalAllowances(ctx,headers,cookieHeader,csrf,lines)
+  function hasBillingData(billing) {
+    var categories = [billing.completion, billing.chat, billing.vibe_code && billing.vibe_code.completion,
+      billing.ocr, billing.connectors, billing.audio,
+      billing.libraries_api && billing.libraries_api.pages, billing.libraries_api && billing.libraries_api.tokens]
+    if (categories.some(function(c){return c && c.models != null})) return true
+    var ft = billing.fine_tuning
+    if (ft && (ft.training != null || ft.storage != null)) return true
+    return billing.start_date != null && billing.end_date != null && billing.prices != null
+  }
+
+  function probe(ctx) {
+    var cookieHeader = getCookieHeader(ctx)
+    var csrf = extractCsrf(cookieHeader)
+    var my = currentMonthYear()
+
+    var headers = {
+      "Cookie": cookieHeader,
+      "Accept": "*/*",
+      "Origin": BASE_URL,
+      "Referer": BASE_URL + "/organization/usage",
+      "User-Agent": USER_AGENT,
+    }
+    if (csrf) headers["X-CSRFTOKEN"] = csrf
+
+    var usageUrl = BASE_URL + "/api/billing/v2/usage?month=" + my.month + "&year=" + my.year
+    var result = ctx.util.requestJson({
+      method: "GET",
+      url: usageUrl,
+      headers: headers,
+      timeoutMs: 20000,
+    })
+
+    if (isSessionRejection(result.resp)) throw EXPIRED
+    var status = result.resp.status
+    var billing = result.json
+    var billingFailure = null
+    if (status < 200 || status >= 300) {
+      // Missing or broken billing endpoints must not hide allowances from the same session.
+      if (status === 404 || status === 410 || (status >= 500 && status <= 599)) billingFailure = "Mistral API returned HTTP " + status + "."
+      else throw "Mistral API returned HTTP " + status + "."
+    }
+    var lines = null
+    if (!billingFailure) {
+      // An unrelated successful JSON response does not establish zero billing usage.
+      try {
+        if (billing && typeof billing === 'object' && !Array.isArray(billing) && hasBillingData(billing)) lines = billingLines(ctx, billing)
+      } catch (e) {
+        ctx.host.log.warn("Mistral billing rows unreadable: " + String(e))
+      }
+      if (!lines) billingFailure = "Could not parse Mistral billing response."
+    }
+
+    if (billingFailure) {
+      var rejection = {seen: false}
+      var partial = []
+      optionalAllowances(ctx, headers, cookieHeader, csrf, partial, false, rejection)
+      if (!partial.length) throw rejection.seen ? EXPIRED : billingFailure
+      partial.unshift(ctx.line.text({label: "Monthly spend", value: "Unavailable", subtitle: "Detailed usage unavailable."}))
+      return { source: 'web', lines: partial }
+    }
+
+    optionalAllowances(ctx, headers, cookieHeader, csrf, lines, true, {seen: false})
 
     return { source:'web', lines: lines }
   }
