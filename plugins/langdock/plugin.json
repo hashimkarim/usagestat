@@ -17,7 +17,7 @@
   "setupFields": [],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/langdock.js",
     "sha256": "c950eb7566aea322bba26fc97735a7ba688b6cfb7fa6a5e06a2e0cb6fff6f831",
     "license": "MIT"

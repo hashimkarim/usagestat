@@ -17,9 +17,9 @@
   "setupFields": [],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/googledeveloper.js",
-    "sha256": "16f97c5fa06d7f4b4255f1e0413af01fa9a0ee7af03243701a40b0f6294564c0",
+    "sha256": "cd8a3a1006cc093ae859cb5b62a162aa5bcb9d70d5471c72983e6fff71975dd5",
     "license": "MIT"
   }
 }

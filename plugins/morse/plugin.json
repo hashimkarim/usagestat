@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "morse",
+  "name": "Morse",
+  "version": "0.1.0",
+  "entry": "plugin.js",
+  "enabledByDefault": false,
+  "supportedModes": [
+    "api"
+  ],
+  "autoMode": "api",
+  "usageDashboardUrl": "https://console.trymorse.ai",
+  "envVars": [
+    "MORSE_API_KEY"
+  ],
+  "setupFields": [],
+  "upstream": {
+    "repository": "https://github.com/steipete/CodexBar",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
+    "path": "Sources/CodexBarCore/Resources/Plugins/morse.js",
+    "sha256": "71be49acfd0d64c3c29a40f27b1621453a848077cade8ce65d03318b26e16f19",
+    "license": "MIT"
+  }
+}

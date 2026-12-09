@@ -24,9 +24,9 @@
   ],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/nous.js",
-    "sha256": "160f5329bf4895a061d3bed74d0476283d3abad47e071fb868d667c0c5cb485e",
+    "sha256": "1220c080513f3e76e3210b9607ae6c3457423358fcabda6606bac4cba803097b",
     "license": "MIT"
   }
 }

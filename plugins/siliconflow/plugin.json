@@ -24,7 +24,7 @@
   ],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/siliconflow.js",
     "sha256": "8525a5a8f02749119930b9d814e987ccdab308827de016355c8ae34136325a86",
     "license": "MIT"

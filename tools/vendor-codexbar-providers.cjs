@@ -7,7 +7,7 @@ const {createHash} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const upstream = path.join(root, 'inspo/CodexBar');
-const revision = 'a26ca57b518667a659d69524c473af2735069612';
+const revision = 'c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb';
 const catalog = {
   aixy: ['Budget', 'Secondary budget', 'https://dash.aixy-gateway.com', {AIXY_BASE_URL: 'https://api.aixy-gateway.com'}],
   atlascloud: ['Balance', 'Balance', 'https://www.atlascloud.ai/console'],
@@ -54,6 +54,7 @@ const catalog = {
   googledeveloper: ['Credits', 'Additional', 'https://me.developers.google.com/benefits'],
   xapi: ['Balance', 'Additional', 'https://console.x.com'],
   trustedrouter: ['Key limit', 'Additional', 'https://trustedrouter.com'],
+  morse: ['Key limit', 'Additional', 'https://console.trymorse.ai'],
   'gemini-apps': ['Current', 'Weekly', 'https://gemini.google.com/usage'],
 };
 if (execFileSync('git', ['rev-parse', 'HEAD'], {cwd: upstream, encoding: 'utf8'}).trim() !== revision)

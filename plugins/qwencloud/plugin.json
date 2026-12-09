@@ -29,7 +29,7 @@
   "upstreamSources": [
     {
       "repository": "https://github.com/steipete/CodexBar",
-      "revision": "a26ca57b518667a659d69524c473af2735069612",
+      "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
       "path": "Sources/CodexBarCore/Resources/Plugins/qwencloud-team.js",
       "sha256": "11a7e231c1705a83f29b4509102abaa656b9888f63cfc132de0a520d94ee9301",
       "license": "MIT"

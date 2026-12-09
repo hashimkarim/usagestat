@@ -17,9 +17,9 @@
   "setupFields": [],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/gemini-web.js",
-    "sha256": "7c71195603b2051ad74d85c0acc523546cf5ec62a600ae4900a1d7e54be7b02e",
+    "sha256": "03ced92541f7c89749c7471c5a7ea89e9d272bc858e5b7bfe94b636ec4afe2df",
     "license": "MIT"
   }
 }

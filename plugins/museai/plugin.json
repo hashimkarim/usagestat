@@ -18,9 +18,9 @@
   "setupFields": [],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/museai.js",
-    "sha256": "79145fb0f51282dbbb99f2e89a1bc07a584fda8227db19e288e0fb7fbe23c795",
+    "sha256": "2d145c3e6533de6c67bbfda7b125abc64eea62414ecf6aeda6975efcff60ca9b",
     "license": "MIT"
   }
 }
