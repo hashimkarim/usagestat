@@ -152,10 +152,6 @@ fn for_platform(
             Feature::new(native, "provider-qualification-pending"),
         ),
         (
-            "ide.languageServerDiscovery",
-            Feature::new(native, "native-fixtures"),
-        ),
-        (
             "helpers.processTreeCleanup",
             Feature::new(native, "native-fixtures"),
         ),

@@ -229,12 +229,11 @@
       "id": "antigravity",
       "manifest": "plugins/antigravity/plugin.json",
       "entry": "plugins/antigravity/plugin.js",
-      "entrySha256": "84f7fcb2cb2a39a4f3fc77a8b7566cdc822224134a283d1cc0b88bf5113fdbc6",
+      "entrySha256": "817db9c1a750893d85531c72ed87a30d1df119ace5400fa90e0bb4d40dcbfdff",
       "declaredModes": [
-        "oauth",
-        "local"
+        "cli"
       ],
-      "autoMode": "oauth",
+      "autoMode": "cli",
       "osStatus": {
         "linux": "I",
         "macos": "I",
@@ -242,103 +241,19 @@
       },
       "liveCredentialQualification": "unverified",
       "methods": [
-        "configured token/key",
-        "files",
-        "SQLite",
-        "OS store",
-        "IDE process"
+        "CLI helper"
       ],
       "hostCalls": [
-        "crypto.sha256Hex",
-        "fs.appSupportPath",
-        "fs.exists",
-        "fs.readText",
-        "fs.writeText",
-        "http.request",
-        "keychain.readGenericPassword",
-        "ls.discover",
-        "ls.discoverStatus",
-        "sqlite.query"
+        "agy.usageJson"
       ],
       "literalPathEvidence": [],
       "branchesOnSourceMode": false,
       "fixtures": [
-        "tests/provider-remaining-paths.test.cjs",
-        "tools/portability/ide_discovery.py",
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/antigravity-access.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
+        "tests/antigravity-cli-usage.test.cjs",
+        "crates/usagestat-plugins/src/agy.rs",
+        "crates/usagestat-plugins/src/runtime.rs"
       ],
-      "auditNote": "Native IDE roots and profile/cache isolation fixtures; private OAuth schema/current app still unverified. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh."
-    },
-    {
-      "id": "antigravity-cli",
-      "manifest": "plugins/antigravity-cli/plugin.json",
-      "entry": "plugins/antigravity-cli/plugin.js",
-      "entrySha256": "bb2b29f90789ea6efe036aa2763cb6d5a73b83d60ca34856079d2d72b8887734",
-      "declaredModes": [
-        "oauth",
-        "local"
-      ],
-      "autoMode": "oauth",
-      "osStatus": {
-        "linux": "I",
-        "macos": "I",
-        "windows": "I"
-      },
-      "liveCredentialQualification": "unverified",
-      "methods": [
-        "files",
-        "OS store"
-      ],
-      "hostCalls": [
-        "fs.exists",
-        "http.request",
-        "keychain.readGenericPassword",
-        "keychain.writeGenericPasswordForAccount"
-      ],
-      "literalPathEvidence": [
-        "~/.gemini/antigravity-cli"
-      ],
-      "branchesOnSourceMode": false,
-      "fixtures": [
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/antigravity-access.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
-      ],
-      "auditNote": "Exact gemini/antigravity account only; upstream keyring target/encoding and CLI-state versions need verification. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh."
-    },
-    {
-      "id": "antigravity-ide",
-      "manifest": "plugins/antigravity-ide/plugin.json",
-      "entry": "plugins/antigravity-ide/plugin.js",
-      "entrySha256": "99ab647e100e8095da355189c068101cd91e405c411b15bbd86175e8542121b0",
-      "declaredModes": [
-        "local"
-      ],
-      "autoMode": "local",
-      "osStatus": {
-        "linux": "I",
-        "macos": "I",
-        "windows": "I"
-      },
-      "liveCredentialQualification": "unverified",
-      "methods": [
-        "IDE process"
-      ],
-      "hostCalls": [
-        "http.request",
-        "ls.discover",
-        "ls.discoverStatus"
-      ],
-      "literalPathEvidence": [],
-      "branchesOnSourceMode": false,
-      "fixtures": [
-        "tools/portability/ide_discovery.py",
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
-      ],
-      "auditNote": "Native discovery/argument fixtures; real IDE version and process permissions pending #12/#20. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks."
+      "auditNote": "Runs only the official `agy usage --json` (agy 1.5.22+) under the user environment, never reading Antigravity credentials, Cloud Code APIs or the IDE language server (Google Antigravity terms). Scheduled probes run agy at most every 5 minutes per instance; manual refreshes bypass. Fixtures use sanitized agy 1.5.27 output; live accounts remain unverified."
     },
     {
       "id": "atlascloud",
@@ -403,7 +318,7 @@
       "id": "aws-bedrock",
       "manifest": "plugins/aws-bedrock/plugin.json",
       "entry": "plugins/aws-bedrock/plugin.js",
-      "entrySha256": "c097a8c3d5a854a4b8d5d6561f42644ab7e106a4124c4e62ccaa8febb0603e61",
+      "entrySha256": "dca3cf120fffc404f9a5779f61b15d2bd96f52b2c582d9f39e866c8f10cdf885",
       "declaredModes": [
         "api"
       ],
@@ -415,11 +330,14 @@
       },
       "liveCredentialQualification": "unverified",
       "methods": [
-        "provider-specific settings/HTTPS"
+        "files"
       ],
       "hostCalls": [
         "aws._costExplorerRaw",
         "env.get",
+        "fs.exists",
+        "fs.readText",
+        "fs.writeText",
         "usageDaily.ingest"
       ],
       "literalPathEvidence": [],
@@ -538,7 +456,7 @@
       "id": "claude",
       "manifest": "plugins/claude/plugin.json",
       "entry": "plugins/claude/plugin.js",
-      "entrySha256": "212c12ed41bb12e3f08d5872c08ee83c0624997edc00a15e501897e4d89a9873",
+      "entrySha256": "6f7927bcb97880e2b517b322ae8e52aab42cd222d123e6587946fbbbec0e6e9e",
       "declaredModes": [
         "oauth",
         "cli",
@@ -578,6 +496,11 @@
         "usageDaily.ingest"
       ],
       "literalPathEvidence": [
+        "/opt/homebrew/Caskroom/claude-code",
+        "/opt/homebrew/lib/node_modules",
+        "/usr/lib/node_modules",
+        "/usr/local/Caskroom/claude-code",
+        "/usr/local/lib/node_modules",
         "~/.claude"
       ],
       "branchesOnSourceMode": true,
@@ -875,7 +798,7 @@
       "id": "copilot",
       "manifest": "plugins/copilot/plugin.json",
       "entry": "plugins/copilot/plugin.js",
-      "entrySha256": "007897d0a8d3253df2f294d599b57ca8ff823216068a54b39fc910e87a710e90",
+      "entrySha256": "eb3013cb24fa2fbe44e9cfca6fd599a71baa4fa26265dbf1890b17abcdc191e8",
       "declaredModes": [
         "oauth",
         "local",
@@ -996,7 +919,7 @@
       "id": "cursor",
       "manifest": "plugins/cursor/plugin.json",
       "entry": "plugins/cursor/plugin.js",
-      "entrySha256": "e1e033868b413ff11481defb014ee5574a0c1d3bfd2ab7ac760cbc0810d525fc",
+      "entrySha256": "b7cf74180f3d5f04f988a6720db5d02bd0f4dc74f0ba62abd641a0bb75d435cb",
       "declaredModes": [
         "oauth",
         "local"
@@ -1047,7 +970,7 @@
       "id": "cursor-nightly",
       "manifest": "plugins/cursor-nightly/plugin.json",
       "entry": "plugins/cursor/plugin.js",
-      "entrySha256": "e1e033868b413ff11481defb014ee5574a0c1d3bfd2ab7ac760cbc0810d525fc",
+      "entrySha256": "b7cf74180f3d5f04f988a6720db5d02bd0f4dc74f0ba62abd641a0bb75d435cb",
       "declaredModes": [
         "oauth",
         "local"
@@ -1258,7 +1181,7 @@
       "id": "doubao",
       "manifest": "plugins/doubao/plugin.json",
       "entry": "plugins/doubao/plugin.js",
-      "entrySha256": "481bf641bc90192b857cf8f95790a6528d2f1d6d60ac7b7692f0a3d4ebc03138",
+      "entrySha256": "8a460080322c40d7e40fea4ebce66c0736e9426557219a620a237d8c3e7676cf",
       "declaredModes": [
         "api"
       ],
@@ -1675,7 +1598,7 @@
       "id": "grok",
       "manifest": "plugins/grok/plugin.json",
       "entry": "plugins/grok/plugin.js",
-      "entrySha256": "18d58636d3ed6140baacd8a22901897391c04b693eff14b2819794b8aa6e07d1",
+      "entrySha256": "731351a0f4abca74b1b37527d6eda039450c76353b879c23cd6605cf788caa8e",
       "declaredModes": [
         "cli",
         "local"
@@ -1922,7 +1845,7 @@
       "id": "kimi",
       "manifest": "plugins/kimi/plugin.json",
       "entry": "plugins/kimi/plugin.js",
-      "entrySha256": "cc6b40301c312e47a8b8fdbd3a345e5e2437d3a87674d77875152bfc3bcad86d",
+      "entrySha256": "a50f32351c90c226e3ad36131324b04cc34ed30c750636fda0fb6d7e64ffd9ae",
       "declaredModes": [
         "api",
         "oauth",
@@ -1990,7 +1913,7 @@
       "id": "kiro",
       "manifest": "plugins/kiro/plugin.json",
       "entry": "plugins/kiro/plugin.js",
-      "entrySha256": "c90db2d483cc06aa8eb53f936146607409e384bcfb94b4ce8c12fe1bdd15a964",
+      "entrySha256": "e7a4de253e7b049a4ae262075dce23cb16c4906e6772d1ae059bb53f945c3119",
       "declaredModes": [
         "oauth",
         "local"
@@ -2088,7 +2011,7 @@
       "id": "litellm",
       "manifest": "plugins/litellm/plugin.json",
       "entry": "plugins/litellm/plugin.js",
-      "entrySha256": "67a46c6df4406ad1e036ad8d609a51021f77ac4dd7a7e7cfdec72ffbbadbfde9",
+      "entrySha256": "c45e9b70471f92f9a7e4ba93a53d173f1a4151a3a615c574de308a7ad13da770",
       "declaredModes": [
         "api"
       ],
@@ -2315,7 +2238,7 @@
       "id": "mistral",
       "manifest": "plugins/mistral/plugin.json",
       "entry": "plugins/mistral/plugin.js",
-      "entrySha256": "72673a6f395feb742a434089409dfa500e46e9bf2b10879356c4d23bf496b298",
+      "entrySha256": "8d94028a439422a25992c864d132235eb409833254565cd4c7a5eea55d4be712",
       "declaredModes": [
         "web"
       ],
@@ -2599,7 +2522,7 @@
       "id": "ollama",
       "manifest": "plugins/ollama/plugin.json",
       "entry": "plugins/ollama/plugin.js",
-      "entrySha256": "8e58f645ef033304ec913c8181fda63ab2e3be132db7155a0c11956a5a340c9e",
+      "entrySha256": "e00e12e5e43f1171e5dcb83750686ef0f4eb63c280c60103eb786aea408a966d",
       "declaredModes": [
         "api",
         "web"
@@ -2686,7 +2609,7 @@
       "id": "opencode-go",
       "manifest": "plugins/opencode-go/plugin.json",
       "entry": "plugins/opencode-go/plugin.js",
-      "entrySha256": "362ac12458f73421d94f8052468fcb5f80bb3fb2fd7a6c14b15dcdaf233628d9",
+      "entrySha256": "83d1159469f8ab29807d597e8465e690adb4255dbdcf2c11d779f1d527b3945c",
       "declaredModes": [
         "api",
         "local",
@@ -2706,10 +2629,12 @@
         "SQLite"
       ],
       "hostCalls": [
+        "crypto.sha256",
         "env.get",
         "fs.exists",
         "fs.homeDir",
         "fs.readText",
+        "fs.writeText",
         "sqlite.query",
         "usageDaily.ingest"
       ],
@@ -2756,7 +2681,7 @@
       "id": "openrouter",
       "manifest": "plugins/openrouter/plugin.json",
       "entry": "plugins/openrouter/plugin.js",
-      "entrySha256": "aa3d8fcc13322e773637f91cef2264bf3b042de923228def6913cb810400baf4",
+      "entrySha256": "49aa0b95d985e5463ab5da25043a6ba2dbb0320614db35d6ffda49defc8e53aa",
       "declaredModes": [
         "api"
       ],
@@ -2817,7 +2742,7 @@
       "id": "perplexity",
       "manifest": "plugins/perplexity/plugin.json",
       "entry": "plugins/perplexity/plugin.js",
-      "entrySha256": "51180e8fa2cab60518f1bc978f74d135c4bd37d32a5a951b2c9d14628a2ffd31",
+      "entrySha256": "8c70265e5b1c8b1bc3a852814cad64e217f332b3e5b3ab9fa1d03617380eccdd",
       "declaredModes": [
         "oauth",
         "local",
@@ -2916,7 +2841,7 @@
       "id": "qoder",
       "manifest": "plugins/qoder/plugin.json",
       "entry": "plugins/qoder/plugin.js",
-      "entrySha256": "e4279cc749021e03a98f90c46f8af7fbc63992d1ab089178c0b344d984af6a0b",
+      "entrySha256": "ee88ffdc08986f9fc0d514aa61c4331e33000309e6f0e1365437b8d47166646e",
       "declaredModes": [
         "web"
       ],
@@ -3492,7 +3417,7 @@
       "id": "venice",
       "manifest": "plugins/venice/plugin.json",
       "entry": "plugins/venice/plugin.js",
-      "entrySha256": "b7540af711096db284f1304cbf34f57c78b95e547626b98bba4a3ef5946fdac2",
+      "entrySha256": "2cbda89582e63632f2150f611f49b0ef98549038eeee2fd9c614b589d3f219fc",
       "declaredModes": [
         "api",
         "web"
@@ -3642,7 +3567,7 @@
       "id": "windsurf",
       "manifest": "plugins/windsurf/plugin.json",
       "entry": "plugins/windsurf/plugin.js",
-      "entrySha256": "0fc46ce4a26d14a409962caa61a5f0c41e1f8b5896688a0c7b78be064881b45e",
+      "entrySha256": "e9fd6abb1b28e75ebf2717046c6d1b0fb955e75a52729e2ed9acffb90ebf18bd",
       "declaredModes": [
         "oauth",
         "local"
@@ -3707,7 +3632,7 @@
       "id": "xai",
       "manifest": "plugins/xai/plugin.json",
       "entry": "plugins/xai/plugin.js",
-      "entrySha256": "4a3f2e057ea7f07d5741e0ba7d94dae74126682a1aceb6cb60a8dfe638924b82",
+      "entrySha256": "4f7aa8641fcb60d44a09b7c03322eb763cf9a1fcdabaa493e025865383f80026",
       "declaredModes": [
         "api"
       ],
@@ -3796,7 +3721,7 @@
       "id": "zai",
       "manifest": "plugins/zai/plugin.json",
       "entry": "plugins/zai/plugin.js",
-      "entrySha256": "f363ca91d2fd28f20a71e7c513847be98859616d4df075992bb8ba3009f4173a",
+      "entrySha256": "e916aa60159c49a6552734748a9b0284241331b030ba1def852f6d14ed0a7c35",
       "declaredModes": [
         "api"
       ],

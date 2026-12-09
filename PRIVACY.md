@@ -29,8 +29,8 @@ source mode, this includes:
   summaries and caches retain accounting metadata, not copies of conversation
   messages. Provider-specific import tools and custom plugins have their own
   input and output behavior.
-- Installed tool locations, running local language-server information and
-  supported CLI/IDE state needed to find the selected usage source.
+- Installed tool locations and supported CLI/IDE state needed to find the
+  selected usage source.
 - Your provider configuration, collection settings and dashboard preferences.
 
 Some bundled providers are enabled by default and try available sources when
@@ -49,7 +49,7 @@ Providers and their infrastructure receive normal connection information such
 as your IP address, request headers and the account/resource selectors needed
 for the request. Their own privacy policies apply to those requests.
 
-Some sources communicate with a local CLI, IDE or language server instead of a
+Some sources communicate with a local CLI or IDE instead of a
 remote API. Optional usage helpers can run installed commands or package runners
 such as `npx`; those tools may contact their package registry or their own
 services. Custom commands execute with your OS account's permissions. Additional

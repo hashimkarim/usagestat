@@ -285,6 +285,15 @@ impl UsageSnapshot {
     }
 }
 
+/// Why a provider is probed. Providers that run a vendor CLI throttle scheduled
+/// probes; a refresh the user asked for bypasses that throttle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProbeTrigger {
+    #[default]
+    Scheduled,
+    Manual,
+}
+
 #[cfg(test)]
 mod provider_sync_tests {
     use super::*;

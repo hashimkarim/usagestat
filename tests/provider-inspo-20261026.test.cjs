@@ -211,20 +211,6 @@ test('Qwen Team is an explicit subscription scope and empty subscriptions remain
   assert.throws(load('qwencloud',{provider:{settings:{teamTokenPlan:'false'}}}).probe,/boolean/);
 });
 
-test('Antigravity merges known shared pools and keeps Argon separate from future buckets',()=>{
-  const app=load('antigravity');
-  const first={groups:[{displayName:'Gemini 4 Argon',buckets:[{bucketId:'argon-weekly',window:'weekly',remainingFraction:0.25}]},
-    {displayName:'Gemini Models',buckets:[{bucketId:'gemini-5h',remainingFraction:null},{bucketId:'gemini-image-5h',remainingFraction:0}]}]};
-  const second={groups:[{displayName:'Gemini Models',buckets:[{bucketId:'gemini-5h',remainingFraction:0.75},{bucketId:'gemini-weekly',remainingFraction:0.5}]},
-    {displayName:'Claude/GPT',buckets:[{bucketId:'3p-5h',remainingFraction:1}]}]};
-  const lines=app.ctx.util.groupedQuotaLines([first,second]);
-  assert.deepEqual(Array.from(lines,line=>[line.label,line.used]),[['Gemini Session',25],['Gemini Weekly',50],['Gemini 4 Argon Weekly',75],['Claude/GPT Session',0]]);
-  assert.equal(app.ctx.util.groupedQuotaLines({}),null);
-  assert.deepEqual(Array.from(app.ctx.util.groupedQuotaLines({groups:[]})),[]);
-  const unknown=app.ctx.util.groupedQuotaLines({groups:[{displayName:'Gemini Models',buckets:[{bucketId:'future-weekly',remainingFraction:0.5}]}]});
-  assert.deepEqual(Array.from(unknown),[]);
-});
-
 test('Claude cloud-session credits stay separate from subscription quotas and extra usage',()=>{
   const credentials={accessToken:'fixture',expiresAt:1999999999999,scopes:['user:profile'],subscriptionType:'pro'};
   function run(block) {return load('claude',{source:'oauth',credentials,request:req=>req.url.endsWith('/profile') ? response({},503) :

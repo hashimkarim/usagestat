@@ -31,6 +31,28 @@ Gemini Apps uses its GraphQL usage endpoint and retains its existing provider
 identity and `GEMINI_COOKIE` alias. X API and xAI are separate products with
 separate billing sources. Keep their credentials in their own entries.
 
+## Antigravity
+
+Antigravity limits come only from the official CLI: usagestat runs
+`agy usage --json` (agy 1.5.22 or newer) under your own environment and home,
+with auto-update disabled for that run. It never reads Antigravity's OAuth
+tokens or keychain entries, never calls Google's Cloud Code quota APIs, and
+never queries the IDE's local language server. Google's
+[Antigravity terms](https://antigravity.google/terms) forbid using Antigravity
+credentials in third-party software, and third-party tools must not call its
+internal interfaces or poll it unattended.
+
+Scheduled collection therefore runs `agy` at most once every five minutes per
+Antigravity account and shows the last reading, with its original time, in
+between. The dashboard refresh button, `POST /v1/refresh` and one-shot
+`usagestat` commands are manual refreshes and run `agy` immediately. A run
+that times out keeps showing the last reading; a sign-in or version problem
+replaces it until the next run. Gemini
+models (including Argon) and other models (Claude and GPT) are metered as
+separate 5-hour and weekly limits. Sign in by running `agy` once. The former
+`antigravity-cli` and `antigravity-ide` providers are merged into `antigravity`;
+saved settings for them carry over.
+
 ## Local application observations
 
 Cursor safe-storage values are ciphertext, so they are never sent as access tokens.

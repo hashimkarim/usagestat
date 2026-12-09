@@ -16,9 +16,7 @@ NOTES = {
     'amp': 'Home-relative CLI secrets layout carried from baseline; native upstream directories and overrides need verification.',
     'augment': 'Home auth file plus a Linux-only VS Code fallback; native IDE roots/profile selection remain to port.',
     'codebuff': 'Home-relative manicode credential path; XDG/native override behavior unverified.',
-    'antigravity': 'Native IDE roots and profile/cache isolation fixtures; private OAuth schema/current app still unverified.',
-    'antigravity-cli': 'Exact gemini/antigravity account only; upstream keyring target/encoding and CLI-state versions need verification.',
-    'antigravity-ide': 'Native discovery/argument fixtures; real IDE version and process permissions pending #12/#20.',
+    'antigravity': 'Runs only the official `agy usage --json` (agy 1.5.22+) under the user environment, never reading Antigravity credentials, Cloud Code APIs or the IDE language server (Google Antigravity terms). Scheduled probes run agy at most every 5 minutes per instance; manual refreshes bypass. Fixtures use sanitized agy 1.5.27 output; live accounts remain unverified.',
     'claude': 'Native local collectors and macOS profile/account isolation fixtures. OAuth/web/API credentials and real app versions unverified.',
     'codex': 'Native file/direct-keyring/age auth, canonical profile/revision/account guards and collectors. Encrypted store is read-only; config layers and non-OAuth auth modes are not interpreted.',
     'copilot': 'Bounded CLI helper host and native home expansion; real gh/Copilot auth stores, CLI versions and account mappings unverified.',
@@ -47,8 +45,7 @@ FIXTURES = {
     'codex': ['tests/codex-auth.test.cjs','tools/portability/codex_auth.py','tools/portability/local_usage.py'],
     'cursor': ['tests/provider-account-isolation.test.cjs'],
     'cursor-nightly': ['tests/provider-account-isolation.test.cjs'],
-    'antigravity': ['tests/provider-remaining-paths.test.cjs','tools/portability/ide_discovery.py'],
-    'antigravity-ide': ['tools/portability/ide_discovery.py'],
+    'antigravity': ['tests/antigravity-cli-usage.test.cjs','crates/usagestat-plugins/src/agy.rs','crates/usagestat-plugins/src/runtime.rs'],
     'devin': ['tests/provider-remaining-paths.test.cjs', 'tests/devin-manual-auth.test.cjs'],
     'perplexity': ['tests/provider-remaining-paths.test.cjs'],
     'kiro': ['tests/provider-paths.test.cjs'],
@@ -103,18 +100,13 @@ NOTES['pi'] = 'Bounded local Pi/OMP transcript collection, profile isolation and
 NOTES['coderabbit'] = 'Bounded read-only coderabbit usage CLI helper and JSON fixtures. Installed CLI versions/authentication remain unverified.'
 NOTES['gemini-apps'] = 'Manual instance-scoped opaque cookie session on the permitted Gemini GraphQL usage route. Stable provider identity and GEMINI_COOKIE alias preserved. Browser-bound live sessions remain unverified.'
 NOTES['deepseek'] = 'API balance plus explicitly selected Platform wallet and bounded daily/monthly detail collection. Non-USD spend is never stored as USD. Synthetic fixtures only; live Platform schemas remain unverified.'
-for ident in ['antigravity', 'antigravity-cli', 'antigravity-ide', 'mistral', 'zai']:
+for ident in ['mistral', 'zai']:
     FIXTURES.setdefault(ident, []).append('tests/inspo-sync-20260929.test.cjs')
-for ident in ['antigravity', 'antigravity-cli', 'antigravity-ide']:
-    NOTES[ident] += ' Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks.'
-for ident in ['antigravity', 'antigravity-cli']:
-    FIXTURES.setdefault(ident, []).append('tests/antigravity-access.test.cjs')
-    NOTES[ident] += ' HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh.'
 NOTES['mistral'] = 'Manual cookie billing fixtures match prices by event, metric, group, zone and tier; fine-tuning included. Missing rates produce an explicit partial spend total. Real account schemas remain unverified.'
 NOTES['zai'] = 'Configured API quota fixtures preserve recognized windows and explicitly flag unavailable/unknown plan quota shapes. Real account responses remain unverified.'
 NOTES['typesafe'] += ' Cookie billing may be blocked by Cloudflare; challenge fixtures distinguish failed access from expired authentication. The upstream browser User-Agent is sent on billing requests, but fixtures cannot establish live challenge acceptance.'
 
-for ident in BUNDLED | {'qwencloud','claude','codex','cursor','cursor-nightly','ollama','opencode-go','antigravity','antigravity-cli','antigravity-ide','xai'}:
+for ident in BUNDLED | {'qwencloud','claude','codex','cursor','cursor-nightly','ollama','opencode-go','xai'}:
     FIXTURES.setdefault(ident, []).append('tests/provider-inspo-20261026.test.cjs')
 for ident in {'claudeplatform','langdock','xapi','gemini-apps','qwencloud'}:
     FIXTURES.setdefault(ident, []).append('crates/usagestat-plugins/src/cookie_sessions.rs')
@@ -145,7 +137,7 @@ def inventory():
         if any(call.startswith('sqlite.') for call in calls):methods.append('SQLite')
         if any(call.startswith('keychain.') for call in calls):methods.append('OS store')
         if any(call.startswith('ls.') for call in calls):methods.append('IDE process')
-        if 'command.run' in calls:methods.append('CLI helper')
+        if 'command.run' in calls or 'agy.usageJson' in calls:methods.append('CLI helper')
         if any(call.startswith(('ccusage.','cursorLogs.','cursorUsageExport.')) for call in calls):methods.append('local/export collector')
         if ident=='codex':methods.append('native Codex auth adapter')
         if ident in BUNDLED:methods.append('native bundled-provider adapter')
@@ -173,8 +165,8 @@ def render(records):
         'Scripts that do not branch on `sourceMode` may share one mechanism across declared modes;',
         'the source audit records that fact rather than promising a separate web/OAuth/CLI flow.',
         'Manual web credentials and automatic browser import are separate. See',
-        '[browser authentication](browser-authentication.md), [native paths](provider-paths.md),',
-        '[Codex auth](codex-authentication.md), and [IDE discovery](ide-discovery.md).','',
+        '[browser authentication](browser-authentication.md), [native paths](provider-paths.md)',
+        'and [Codex auth](codex-authentication.md).','',
         f"Inventory: {len(records)} providers; {sum(len(r['declaredModes']) for r in records)} declared provider/source pairs.",'',
         '| Provider | Source | Auto selects | Mechanisms in entry | Linux | macOS | Windows |',
         '| --- | --- | --- | --- | --- | --- | --- |']

@@ -125,11 +125,9 @@ and partial/unpriced cost flags remain explicit. Snapshot counters are not
 summed as new usage. Local log costs at API-equivalent rates are separate from
 subscription charges, and estimated stack splits are labelled.
 
-## Antigravity access errors
+## Antigravity refresh
 
-A Google HTTP 403 quota denial differs from an expired access token. Antigravity
-still tries supported model quota fallbacks; if access remains denied the
-dashboard reports Google's quota denial for the account. Open the latest
-Antigravity/agy client and check account access. Usagestat cannot grant a Google
-license or infer missing quota. HTTP 401 can still trigger one normal OAuth
-refresh.
+Antigravity runs the official `agy usage --json` at most once every five
+minutes during scheduled collection and shows the last reading in between, as
+Google's Antigravity terms require. The refresh button runs it immediately. See
+[provider sources](provider-sources.md#antigravity).

@@ -162,13 +162,15 @@ impl HookConfig {
     }
 
     /// Match the provider filter against the snapshot id (an instance id when
-    /// one is configured) and the plugin id it came from.
+    /// one is configured) and the plugin id it came from. A retired provider
+    /// id matches the provider that replaced it.
     pub fn watches(&self, provider_id: &str, plugin_id: &str) -> bool {
         self.providers.is_empty()
-            || self
-                .providers
-                .iter()
-                .any(|p| p == provider_id || p == plugin_id)
+            || self.providers.iter().any(|p| {
+                p == provider_id
+                    || p == plugin_id
+                    || crate::config::retired_provider_replacement(p) == Some(plugin_id)
+            })
     }
 
     pub fn timeout(&self) -> std::time::Duration {
