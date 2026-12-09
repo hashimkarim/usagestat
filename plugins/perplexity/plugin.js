@@ -450,6 +450,77 @@
     return null
   }
 
+  function finiteField(obj, snake, camel) {
+    const value = obj[snake] !== undefined ? obj[snake] : obj[camel]
+    return typeof value === "number" && Number.isFinite(value) ? value : null
+  }
+
+  // Credit pools in Perplexity's automatic spending order: recurring, then
+  // purchased, then unexpired bonus grants, and finally an organization pool.
+  // Credits are counted in cents. A payload without grants has no pools.
+  function creditPools(ctx, credits) {
+    if (!credits || typeof credits !== "object") return null
+    const grants = credits.credit_grants !== undefined ? credits.credit_grants : credits.creditGrants
+    const totalUsage = finiteField(credits, "total_usage_cents", "totalUsageCents")
+    if (!Array.isArray(grants) || totalUsage === null) return null
+    const nowSeconds = Date.parse(ctx.nowIso) / 1000
+    const sums = { recurring: 0, purchased: 0, promotional: 0 }
+    let promoExpiry = null
+    for (let i = 0; i < grants.length; i += 1) {
+      const grant = grants[i]
+      if (!grant || typeof grant !== "object") return null
+      const amount = finiteField(grant, "amount_cents", "amountCents")
+      if (typeof grant.type !== "string" || amount === null) return null
+      if (!Object.prototype.hasOwnProperty.call(sums, grant.type)) continue
+      if (grant.type === "promotional") {
+        const expires = finiteField(grant, "expires_at_ts", "expiresAtTs")
+        if (expires !== null && expires <= nowSeconds) continue
+        if (expires !== null && (promoExpiry === null || expires < promoExpiry)) promoExpiry = expires
+      }
+      sums[grant.type] += amount
+    }
+    const recurring = Math.max(0, sums.recurring)
+    const promo = Math.max(0, sums.promotional)
+    // Purchased credits may appear as grants, the period field, or both.
+    const purchased = Math.max(0, sums.purchased, finiteField(credits, "current_period_purchased_cents", "currentPeriodPurchasedCents") || 0)
+    let remaining = Math.max(0, totalUsage)
+    const recurringUsed = Math.min(remaining, recurring); remaining -= recurringUsed
+    const purchasedUsed = Math.min(remaining, purchased); remaining -= purchasedUsed
+    const promoUsed = Math.min(remaining, promo)
+
+    const lines = []
+    const pool = (label, used, total, extra) => {
+      if (total <= 0) return
+      const opts = { label, used: Math.round(used), limit: Math.trunc(total), format: { kind: "count", suffix: "credits" } }
+      for (const key in extra || {}) opts[key] = extra[key]
+      lines.push(ctx.line.progress(opts))
+    }
+    const renewal = finiteField(credits, "renewal_date_ts", "renewalDateTs")
+    pool("Recurring credits", recurringUsed, recurring, renewal !== null ? { resetsAt: new Date(renewal * 1000).toISOString() } : null)
+    pool("Purchased credits", purchasedUsed, purchased)
+    pool("Bonus credits", promoUsed, promo, promoExpiry !== null ? { detail: "Expires " + new Date(promoExpiry * 1000).toISOString().slice(0, 10) } : null)
+
+    const orgDraws = finiteField(credits, "org_pool_draws_cents", "orgPoolDrawsCents")
+    const orgCap = finiteField(credits, "org_user_cap_cents", "orgUserCapCents")
+    if (orgDraws !== null || orgCap !== null) {
+      // The balance is everything this member can still spend, so the
+      // organization share is whatever their own pools do not cover.
+      const personalLeft = recurring - recurringUsed + purchased - purchasedUsed + promo - promoUsed
+      const balance = finiteField(credits, "balance_cents", "balanceCents") || 0
+      const depleted = (credits.is_org_pool_depleted !== undefined ? credits.is_org_pool_depleted : credits.isOrgPoolDepleted) === true
+      const orgUsed = Math.max(0, orgDraws || 0)
+      const orgTotal = orgUsed + (depleted ? 0 : Math.max(0, balance - personalLeft))
+      if (orgTotal >= 1) {
+        lines.push(ctx.line.progress({ label: "Organization credits", used: Math.round(orgUsed), limit: Math.trunc(orgTotal),
+          format: { kind: "count", suffix: "credits" }, detail: depleted ? "Organization pool depleted" : undefined }))
+      } else {
+        lines.push(ctx.line.text({ label: "Organization credits", value: depleted ? "Depleted" : "None available" }))
+      }
+    }
+    const plan = recurring > 0 ? (recurring < 5000 ? "Pro" : "Max") : null
+    return { lines, plan }
+  }
+
   function probeViaCookie(ctx) {
     ctx.host.log.info("session loaded from provider account (web cookie)")
 
@@ -472,6 +543,8 @@
         value: "$" + (balanceCents / 100).toFixed(2),
       }))
     }
+    const pools = creditPools(ctx, credits)
+    if (pools) for (let i = 0; i < pools.lines.length; i += 1) lines.push(pools.lines[i])
 
     const modes = status && (status.modes || status.Modes)
     if (modes && typeof modes === "object") {
@@ -493,7 +566,7 @@
             .filter(Boolean)
             .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
             .join(" ")
-        : null
+        : pools && pools.plan
 
     return plan ? { plan: plan, lines: lines } : { lines: lines }
   }

@@ -3,6 +3,10 @@
   var ACTIVITY_URL = DEFAULT_BASE + "/activity";
   var ACTIVITY_DAYS = 30;
   var MAX_ACTIVITY_ROWS = 20000;
+  var KEYS_URL = DEFAULT_BASE + "/keys";
+  var KEYS_PAGE_SIZE = 100;
+  var MAX_KEYS_PAGES = 50;
+  var DAY_MS = 24 * 60 * 60 * 1000;
 
   function clean(value) {
     if (typeof value !== "string") return null;
@@ -151,7 +155,37 @@
     return readNumber(data.usage);
   }
 
-  function appendKeyMetrics(metrics, data) {
+  // OpenRouter windows are UTC calendar periods; weeks start on Monday.
+  function utcWindow(ctx, period) {
+    var nowMs = Date.parse(ctx.nowIso);
+    if (!Number.isFinite(nowMs)) nowMs = Date.now();
+    var d = new Date(nowMs);
+    var dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    var p = typeof period === "string" ? period.toLowerCase() : "";
+    if (p === "daily") return { resetsAt: new Date(dayStart + DAY_MS).toISOString(), periodDurationMs: DAY_MS };
+    if (p === "weekly") {
+      var start = dayStart - ((d.getUTCDay() + 6) % 7) * DAY_MS;
+      return { resetsAt: new Date(start + 7 * DAY_MS).toISOString(), periodDurationMs: 7 * DAY_MS };
+    }
+    if (p === "monthly") {
+      var monthStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+      var monthEnd = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+      return { resetsAt: new Date(monthEnd).toISOString(), periodDurationMs: monthEnd - monthStart };
+    }
+    return null;
+  }
+
+  function windowLine(ctx, label, used, limit, format, period, explicitReset) {
+    var line = progressLine(label, used, limit, format);
+    var window = utcWindow(ctx, period);
+    var explicitMs = typeof explicitReset === "string" ? Date.parse(explicitReset) : NaN;
+    if (Number.isFinite(explicitMs)) line.resetsAt = new Date(explicitMs).toISOString();
+    else if (window) line.resetsAt = window.resetsAt;
+    if (window) line.periodDurationMs = window.periodDurationMs;
+    return line;
+  }
+
+  function appendKeyMetrics(ctx, metrics, data, workspaceSpend) {
     var limit = readNumber(data.limit);
     if (limit !== null && limit > 0) {
       var remaining = readNumber(data.limit_remaining);
@@ -163,13 +197,35 @@
         used = quotaFallbackUsage(data);
       }
       if (used !== null && used >= 0 && Number.isFinite(used)) {
-        metrics.push(progressLine("Key Cap", round2(used), round2(limit), { kind: "dollars" }));
+        metrics.push(windowLine(ctx, "Key Cap", round2(used), round2(limit), { kind: "dollars" }, data.limit_reset));
       }
     }
 
-    appendSpendText(metrics, "Daily Spend", data.usage_daily, "today");
-    appendSpendText(metrics, "Weekly Spend", data.usage_weekly, "this week");
-    appendSpendText(metrics, "Monthly Spend", data.usage_monthly, "this month");
+    var budget = data.effective_budget && typeof data.effective_budget === "object" ? data.effective_budget : null;
+    if (budget) {
+      var budgetLimit = readNumber(budget.limit_usd);
+      var budgetSpend = readNumber(budget.spend_usd);
+      if (budgetLimit !== null && budgetLimit > 0 && budgetSpend !== null && budgetSpend >= 0) {
+        metrics.push(windowLine(ctx, "Budget", round2(budgetSpend), round2(budgetLimit), { kind: "dollars" },
+          budget.reset_interval, clean(budget.resets_at)));
+      }
+    }
+
+    var free = data.free_model_daily_requests && typeof data.free_model_daily_requests === "object" ? data.free_model_daily_requests : null;
+    if (free) {
+      var freeLimit = readNumber(free.limit);
+      var freeUsed = readNumber(free.used);
+      if (freeLimit !== null && freeLimit > 0 && freeUsed !== null && freeUsed >= 0) {
+        metrics.push(windowLine(ctx, "Free Requests", freeUsed, freeLimit, { kind: "count", suffix: "requests" }, "daily"));
+      }
+    }
+
+    // A management key's own counters omit the workspace's other keys.
+    var spend = workspaceSpend || data;
+    var scope = workspaceSpend ? "all keys " : "";
+    appendSpendText(metrics, "Daily Spend", spend.usage_daily, scope + "today", spend.byok_usage_daily);
+    appendSpendText(metrics, "Weekly Spend", spend.usage_weekly, scope + "this week", spend.byok_usage_weekly);
+    appendSpendText(metrics, "Monthly Spend", spend.usage_monthly, scope + "this month", spend.byok_usage_monthly);
 
     var rateLimit = data.rate_limit || data.rateLimit;
     if (rateLimit && rateLimit.requests !== undefined) {
@@ -182,10 +238,35 @@
     }
   }
 
-  function appendSpendText(metrics, label, value, subtitle) {
+  function appendSpendText(metrics, label, value, subtitle, byokValue) {
     var n = readNumber(value);
     if (n === null || n < 0) return;
-    metrics.push({ type: "text", label: label, value: money(n), subtitle: subtitle });
+    var byok = readNumber(byokValue);
+    var text = money(n) + (byok !== null && byok > 0 ? " · " + money(byok) + " BYOK" : "");
+    metrics.push({ type: "text", label: label, value: text, subtitle: subtitle });
+  }
+
+  // Management keys sum every key in the workspace, including disabled and
+  // expired ones. Any unreadable page drops the sum rather than undercounting.
+  function fetchWorkspaceKeysSpend(ctx, key) {
+    var fields = ["usage_daily", "usage_weekly", "usage_monthly", "byok_usage_daily", "byok_usage_weekly", "byok_usage_monthly"];
+    var totals = {};
+    for (var f = 0; f < fields.length; f++) totals[fields[f]] = 0;
+    for (var page = 0; page < MAX_KEYS_PAGES; page++) {
+      var json = fetchOpenRouterJson(ctx, KEYS_URL + "?include_disabled=true&include_expired=true&offset=" + page * KEYS_PAGE_SIZE, key, 3000);
+      var list = json && Array.isArray(json.data) ? json.data : null;
+      if (!list) throw "OpenRouter keys response missing data array.";
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i];
+        if (!entry || typeof entry !== "object") throw "OpenRouter keys response is invalid.";
+        for (var j = 0; j < fields.length; j++) {
+          var n = readNumber(entry[fields[j]]);
+          if (n !== null && n > 0) totals[fields[j]] += n;
+        }
+      }
+      if (list.length < KEYS_PAGE_SIZE) return totals;
+    }
+    throw "OpenRouter keys list exceeded the page limit.";
   }
 
   function parseDay(value) {
@@ -386,9 +467,22 @@
     var credits = fetchOpenRouterJson(ctx, apiBase + "/credits", apiKey, 15000);
     appendCreditsMetrics(metrics, credits && credits.data ? credits.data : {});
 
+    var plan;
     try {
       var key = fetchOpenRouterJson(ctx, apiBase + "/key", apiKey, 1000);
-      if (key && key.data) appendKeyMetrics(metrics, key.data);
+      if (key && key.data) {
+        var workspaceSpend = null;
+        // Only OpenRouter itself lists workspace keys; a proxy key is never sent there.
+        if (key.data.is_management_key === true && apiBase === DEFAULT_BASE) {
+          try {
+            workspaceSpend = fetchWorkspaceKeysSpend(ctx, apiKey);
+          } catch (error) {
+            ctx.host.log.warn("OpenRouter workspace key spend degraded: " + String(error));
+          }
+        }
+        appendKeyMetrics(ctx, metrics, key.data, workspaceSpend);
+        if (typeof key.data.is_free_tier === "boolean") plan = key.data.is_free_tier ? "Free tier" : "Pay as you go";
+      }
     } catch (error) {
       ctx.host.log.warn("OpenRouter key details request degraded: " + String(error));
     }
@@ -405,6 +499,7 @@
     return {
       displayName: "OpenRouter",
       source: "api",
+      plan: plan,
       metrics: metrics,
     };
   }

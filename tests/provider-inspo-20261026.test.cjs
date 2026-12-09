@@ -139,15 +139,17 @@ test('Claude reset grant inventory is requested at most hourly across restarts a
 
 test('Ollama API balance keeps monthly allowance, purchased credits and legacy windows distinct',()=>{
   const app=load('ollama',{source:'api',provider:{apiKey:'fixture-key'},request:req=>{
-    assert.equal(req.method,'GET');assert.equal(req.url,'https://ollama.com/api/balance');
-    assert.equal(req.headers.Authorization,'Bearer fixture-key');
+    assert.equal(req.method,'GET');assert.equal(req.headers.Authorization,'Bearer fixture-key');
+    // Optional 30-day history is the only other read; a named plan skips /api/me.
+    if(req.url.startsWith('https://ollama.com/api/usage?'))return response({},404);
+    assert.equal(req.url,'https://ollama.com/api/balance');
     return response({plan:'pro',included:{allowance_usd:20,balance_usd:15.6,
       period:{from:'2026-09-01T00:00:00Z',until:'2026-10-01T00:00:00Z'}},purchased:{balance_usd:-1.25}});
   }});
   const out=app.probe(),month=metric(out,'Monthly credits');
   assert.ok(Math.abs(month.used-4.4)<1e-9);assert.equal(month.limit,20);assert.equal(month.format.kind,'dollars');
   assert.equal(month.periodDurationMs,30*86400000);assert.equal(month.resetsAt,'2026-10-01T00:00:00.000Z');
-  assert.equal(metric(out,'Purchased credits').value,'$-1.25');assert.equal(app.requests.length,1);
+  assert.equal(metric(out,'Purchased credits').value,'$-1.25');assert.equal(app.requests.length,2);
   for(const included of [{allowance_usd:0,balance_usd:0},{session:{remaining_percent:75},weekly:{used_percent:0}}]){
     const result=load('ollama',{source:'api',provider:{apiKey:'fixture-key'},request:()=>response({included})}).probe();
     assert.equal(metric(result,'Monthly credits'),undefined);
