@@ -46,7 +46,7 @@ def main() -> int:
     if host != args.target or not args.target.startswith(architecture + "-"):
         raise RuntimeError(f"Native execution required: Rust host={host}, Python architecture={machine}, target={args.target}")
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))
-    native_deps = {"rquickjs", "rquickjs-sys", "rusqlite", "libsqlite3-sys", "ring", "rustls", "reqwest", "signal-hook", "getrandom", "process-wrap", "nix", "windows"}
+    native_deps = {"rquickjs", "rquickjs-sys", "rusqlite", "libsqlite3-sys", "ring", "rustls", "reqwest", "signal-hook", "getrandom", "process-wrap", "nix", "windows", "zstd-sys"}
     report = {"suiteSchemaVersion": 1,
               "sourceCommit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "sourceDirty": bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip()),

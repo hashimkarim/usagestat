@@ -220,15 +220,68 @@ pub(super) fn scan_claude_file(path: &Path, events: &mut Vec<LocalUsageEvent>) -
     Ok(())
 }
 
+/// Codex compresses a finished rollout `X.jsonl` to `X.jsonl.zst`. The decoded
+/// stream is read up to this many bytes; a larger archive counts as damaged.
+const MAX_ARCHIVED_ROLLOUT_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// The plain rollout an archived `X.jsonl.zst` was compressed from.
+pub(super) fn archived_rollout_source(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    name.strip_suffix(".zst")
+        .filter(|plain| plain.ends_with(".jsonl"))
+        .map(|plain| path.with_file_name(plain))
+}
+
 pub(super) fn scan_codex_file(path: &Path, events: &mut Vec<LocalUsageEvent>) -> Result<()> {
+    scan_codex_file_capped(path, MAX_ARCHIVED_ROLLOUT_BYTES, events)
+}
+
+fn scan_codex_file_capped(
+    path: &Path,
+    archive_cap: u64,
+    events: &mut Vec<LocalUsageEvent>,
+) -> Result<()> {
     let file = std::fs::File::open(path)?;
-    let fallback_session = path
+    let plain = archived_rollout_source(path);
+    // The session falls back to the plain name, so archiving keeps it stable.
+    let fallback_session = plain
+        .as_deref()
+        .unwrap_or(path)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("unknown")
         .trim_start_matches("rollout-")
         .to_string();
-    codex_usage::scan(std::io::BufReader::new(file), fallback_session, events);
+    if plain.is_none() {
+        codex_usage::scan(std::io::BufReader::new(file), fallback_session, events);
+        return Ok(());
+    }
+    // The parser stops quietly at a read error, so remember one here: a
+    // damaged or oversized archive must not pass for a complete rollout.
+    struct Watched<R> {
+        inner: R,
+        failed: bool,
+    }
+    impl<R: std::io::Read> std::io::Read for Watched<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.inner.read(buf);
+            self.failed |= read.is_err();
+            read
+        }
+    }
+    use std::io::Read;
+    let decoder = zstd::stream::read::Decoder::new(file)?;
+    let mut reader = std::io::BufReader::new(Watched {
+        inner: decoder.take(archive_cap.saturating_add(1)),
+        failed: false,
+    });
+    codex_usage::scan(&mut reader, fallback_session, events);
+    // Drain what the parser left so a trailing error or the cap is noticed.
+    std::io::copy(&mut reader, &mut std::io::sink()).ok();
+    let watched = reader.into_inner();
+    if watched.failed || watched.inner.limit() == 0 {
+        anyhow::bail!("archived rollout is damaged or larger than {archive_cap} bytes");
+    }
     Ok(())
 }
 
@@ -281,12 +334,43 @@ impl LocalSource {
         }
     }
 
-    pub fn files(self, root: &Path) -> Vec<PathBuf> {
-        match self {
-            Self::Claude | Self::Codex => jsonl_files(root),
-            Self::Gemini => gemini_usage::files(root),
-            Self::Amp => amp_usage::files(root),
+    /// Log files under `roots`, sorted. A symlinked root is followed, but
+    /// directory links inside it are not: they can loop or leave the tree.
+    /// A file reached through several roots or links is listed once, under
+    /// its first path. Codex lists `X.jsonl.zst` only once `X.jsonl` is gone,
+    /// so a rollout being archived is not counted twice.
+    pub fn files(self, roots: &[PathBuf]) -> Vec<PathBuf> {
+        // Each walked path with its physical location. Directory links below a
+        // root are not walked, so only the root and file links need resolving.
+        let mut all = BTreeMap::new();
+        for root in roots {
+            let physical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+            let files = match self {
+                Self::Claude => walk_files(root, &|path| has_extension(path, "jsonl")),
+                Self::Codex => walk_files(root, &|path| {
+                    has_extension(path, "jsonl") || archived_rollout_source(path).is_some()
+                }),
+                Self::Gemini => gemini_usage::files(root),
+                Self::Amp => amp_usage::files(root),
+            };
+            for path in files {
+                let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
+                let physical = match path.strip_prefix(root) {
+                    Ok(relative) if !link => physical_root.join(relative),
+                    _ => std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()),
+                };
+                all.insert(path, physical);
+            }
         }
+        let mut seen = HashSet::new();
+        all.iter()
+            .filter(|(path, _)| {
+                archived_rollout_source(path)
+                    .is_none_or(|plain| self != Self::Codex || !all.contains_key(&plain))
+            })
+            .filter(|(_, physical)| seen.insert(*physical))
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     pub fn scan(self, path: &Path, events: &mut Vec<LocalUsageEvent>) -> Result<()> {
@@ -299,24 +383,32 @@ impl LocalSource {
     }
 }
 
-pub(super) fn jsonl_files(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    collect_jsonl_files(root, &mut out);
-    out
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().and_then(|s| s.to_str()) == Some(extension)
 }
 
-fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in read_dir.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_jsonl_files(&path, out);
-        } else if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-            out.push(path);
+/// Files under `root` that `keep` accepts. `root` itself may be a link; a
+/// directory link below it is skipped, while links to files are kept.
+pub(super) fn walk_files(root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    fn walk(dir: &Path, keep: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+        let Ok(read_dir) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            if path.is_dir() {
+                if !link {
+                    walk(&path, keep, out);
+                }
+            } else if keep(&path) {
+                out.push(path);
+            }
         }
     }
+    let mut out = Vec::new();
+    walk(root, keep, &mut out);
+    out
 }
 
 pub(super) fn parse_ts(value: Option<&JsonValue>) -> Option<DateTime<Utc>> {
@@ -832,7 +924,7 @@ mod source_tests {
 
     fn daily(source: LocalSource, root: &Path) -> Vec<JsonValue> {
         let mut events = Vec::new();
-        for path in source.files(root) {
+        for path in source.files(&[root.to_path_buf()]) {
             source.scan(&path, &mut events).unwrap();
         }
         let report: JsonValue =
@@ -895,5 +987,115 @@ mod source_tests {
         assert_eq!(days.len(), 1);
         assert_eq!(days[0]["totalTokens"], 110);
         assert_eq!(days[0]["costKnown"], true);
+    }
+
+    fn codex_rollout() -> String {
+        let usage = json!({"input_tokens":100,"output_tokens":10,"cached_input_tokens":20});
+        [
+            json!({"type":"session_meta","payload":{"id":"thread"}}),
+            json!({"type":"turn_context","payload":{"model":"gpt-5","turn_id":"turn"}}),
+            json!({"type":"event_msg","timestamp":"2026-09-11T00:00:00Z","payload":{"type":"token_count",
+                "turn_id":"turn","info":{"last_token_usage":usage,"total_token_usage":usage}}}),
+        ]
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect()
+    }
+
+    /// Compress `plain` to its `.zst` twin, as Codex does before removing it.
+    fn archive(plain: &Path) -> PathBuf {
+        let mut archive = plain.as_os_str().to_owned();
+        archive.push(".zst");
+        let archive = PathBuf::from(archive);
+        let bytes = zstd::stream::encode_all(&std::fs::read(plain).unwrap()[..], 3).unwrap();
+        std::fs::write(&archive, bytes).unwrap();
+        archive
+    }
+
+    #[test]
+    fn archived_codex_rollouts_count_once_while_both_copies_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("2026/09/11");
+        std::fs::create_dir_all(&day).unwrap();
+        let plain = day.join("rollout-2026-09-11T00-00-00-thread.jsonl");
+        std::fs::write(&plain, codex_rollout()).unwrap();
+        let live = daily(LocalSource::Codex, dir.path());
+        assert_eq!(live[0]["totalTokens"], 110);
+
+        let archived = archive(&plain);
+        let roots = [dir.path().to_path_buf()];
+        assert_eq!(LocalSource::Codex.files(&roots), [plain.clone()]);
+        assert_eq!(daily(LocalSource::Codex, dir.path()), live);
+
+        std::fs::remove_file(&plain).unwrap();
+        assert_eq!(LocalSource::Codex.files(&roots), [archived.clone()]);
+        assert_eq!(daily(LocalSource::Codex, dir.path()), live);
+
+        // Without a session header the archive keeps the plain file's session.
+        let headerless: String = codex_rollout()
+            .lines()
+            .skip(1)
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(&plain, headerless).unwrap();
+        let mut from_plain = Vec::new();
+        scan_codex_file(&plain, &mut from_plain).unwrap();
+        archive(&plain);
+        let mut from_archive = Vec::new();
+        scan_codex_file(&archived, &mut from_archive).unwrap();
+        assert_eq!(from_plain[0].session_id, "2026-09-11T00-00-00-thread");
+        assert_eq!(from_archive[0].session_id, from_plain[0].session_id);
+        // Claude has no archive format.
+        std::fs::remove_file(&plain).unwrap();
+        assert!(LocalSource::Claude.files(&roots).is_empty());
+    }
+
+    #[test]
+    fn damaged_or_oversized_codex_archives_are_errors_not_short_rollouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&plain, codex_rollout()).unwrap();
+        let archived = archive(&plain);
+        let size = codex_rollout().len() as u64;
+        let mut events = Vec::new();
+        scan_codex_file_capped(&archived, size, &mut events).unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(scan_codex_file_capped(&archived, size - 1, &mut Vec::new()).is_err());
+        let bytes = std::fs::read(&archived).unwrap();
+        std::fs::write(&archived, &bytes[..bytes.len() - 4]).unwrap();
+        assert!(scan_codex_file(&archived, &mut Vec::new()).is_err());
+        std::fs::write(&archived, b"not zstd").unwrap();
+        assert!(scan_codex_file(&archived, &mut Vec::new()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_roots_are_followed_nested_links_skipped_and_files_counted_once() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(real.join("project")).unwrap();
+        let transcript = real.join("project/s.jsonl");
+        std::fs::write(&transcript, "{}").unwrap();
+        // A loop back to the root and a link to a directory outside it.
+        symlink(&real, real.join("project/loop")).unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("o.jsonl"), "{}").unwrap();
+        symlink(&outside, real.join("elsewhere")).unwrap();
+        // A link to a single file is still read, but only once.
+        symlink(&transcript, real.join("alias.jsonl")).unwrap();
+        let linked_root = dir.path().join("linked");
+        symlink(&real, &linked_root).unwrap();
+
+        let files = LocalSource::Claude.files(&[linked_root.clone()]);
+        assert_eq!(files, [linked_root.join("alias.jsonl")]);
+        // The same tree reached through two roots is still one file.
+        let both = LocalSource::Claude.files(&[real.clone(), linked_root]);
+        assert_eq!(both.len(), 1);
+        assert_eq!(
+            std::fs::canonicalize(&both[0]).unwrap(),
+            std::fs::canonicalize(&transcript).unwrap()
+        );
     }
 }

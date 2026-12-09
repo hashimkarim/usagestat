@@ -207,7 +207,10 @@ See the [T3 Code setup guide](docs/t3-code.md) for supported quotas and details.
 Run `usagestat project` inside a repository to see what Claude Code, Codex,
 Gemini CLI and Amp cost there today, over 7 and 30 days, and in total, with the
 top models. Subfolders and git worktrees (including T3 and Claude Code agent
-worktrees) count toward the main repository. Pass a directory
+worktrees) count toward the main repository. On macOS, folders under Desktop,
+Documents, Downloads, iCloud Drive, cloud storage and `/Volumes` keep their own
+name instead, because looking for their repository would trigger a privacy
+prompt. Pass a directory
 (`usagestat project ~/src/app`), `--name` to choose a project explicitly, or
 `--json` for structured output. It reads the running daemon.
 

@@ -1,7 +1,7 @@
 //! Amp thread files: `<data>/threads/**/*.json`, one JSON document per thread.
 //! Usage comes from the thread's `usageLedger` (one event per inference) and
 //! assistant `messages[].usage`; message content is never retained.
-use super::local_usage::LocalUsageEvent;
+use super::local_usage::{LocalUsageEvent, walk_files};
 use super::pricing;
 use anyhow::Result;
 use chrono::{DateTime, TimeZone, Utc};
@@ -12,24 +12,11 @@ use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
 pub(super) fn files(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    collect(root, &mut out);
+    let mut out = walk_files(root, &|path| {
+        path.extension().and_then(|s| s.to_str()) == Some("json")
+    });
     out.sort();
     out
-}
-
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(&path, out);
-        } else if path.extension().and_then(|s| s.to_str()) == Some("json") {
-            out.push(path);
-        }
-    }
 }
 
 #[derive(Deserialize)]

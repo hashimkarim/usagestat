@@ -252,9 +252,13 @@ fn quota_account(snapshot: &UsageSnapshot) -> QuotaAccount {
         plan: snapshot
             .plan
             .as_ref()
+            // Undo the Codex plugin's display names (`formatCodexPlan`);
+            // "Pro 5x" and "Pro 20x" are its earlier names for the same plans.
             .map(|plan| match plan.trim().to_ascii_lowercase().as_str() {
-                "pro 5x" => "prolite".to_string(),
-                "pro 20x" => "pro".to_string(),
+                "pro 100" | "pro 5x" => "prolite".to_string(),
+                "pro 200" | "pro 20x" => "pro".to_string(),
+                "pro 500" => "promax".to_string(),
+                "business premium" => "self_serve_business_prolite".to_string(),
                 plan => plan.replace([' ', '-'], "_"),
             }),
         fetched_at: snapshot.fetched_at.to_rfc3339(),
@@ -671,6 +675,10 @@ mod tests {
         let mut snapshot = snapshot("codex");
         for (display, slug) in [
             ("Plus", "plus"),
+            ("Pro 100", "prolite"),
+            ("Pro 200", "pro"),
+            ("Pro 500", "promax"),
+            ("Business Premium", "self_serve_business_prolite"),
             ("Pro 5x", "prolite"),
             ("Pro 20x", "pro"),
             ("Team", "team"),

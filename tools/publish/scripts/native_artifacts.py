@@ -287,7 +287,7 @@ def stage(target: str, binary_dir: Path, output: Path, root=ROOT) -> Path:
         "resourcesSha256": digest(json.dumps({name: digest(data) for name, data in sorted(files.items()) if name not in executables}, sort_keys=True).encode()),
         "dependencies": [{"name": package["name"], "version": package["version"]}
                          for package in tomllib.loads((root / "Cargo.lock").read_text())["package"]
-                         if package["name"] in {"rquickjs", "rquickjs-sys", "rusqlite", "libsqlite3-sys", "ring", "rustls", "reqwest", "process-wrap", "windows"}],
+                         if package["name"] in {"rquickjs", "rquickjs-sys", "rusqlite", "libsqlite3-sys", "ring", "rustls", "reqwest", "process-wrap", "windows", "zstd-sys"}],
     }
     output.mkdir(parents=True, exist_ok=True)
     artifacts = {archive_name: archive, archive_name + ".sha256": f"{digest(archive)}  {archive_name}\n".encode()}

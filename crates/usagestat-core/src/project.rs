@@ -58,10 +58,22 @@ pub fn resolve(path: &str) -> String {
     resolved
 }
 
+/// Largest `.git` pointer file read; a real one is a single short line.
+const MAX_GITDIR_POINTER_BYTES: u64 = 64 * 1024;
+
 /// The main checkout containing `dir`, if any. A home directory that is
 /// itself a repository (dotfiles) is not treated as everyone's project.
 fn repository_root(dir: &Path) -> Option<PathBuf> {
+    use std::io::Read;
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    // Touching these folders makes macOS ask the user for access (TCC).
+    if cfg!(target_os = "macos")
+        && home
+            .as_deref()
+            .is_some_and(|home| privacy_protected(dir, home))
+    {
+        return None;
+    }
     for ancestor in dir.ancestors() {
         let git = ancestor.join(".git");
         let Ok(meta) = std::fs::symlink_metadata(&git) else {
@@ -73,8 +85,20 @@ fn repository_root(dir: &Path) -> Option<PathBuf> {
         if meta.is_dir() {
             return Some(ancestor.to_path_buf());
         }
-        // Linked worktree: "gitdir: <main>/.git/worktrees/<name>".
-        let text = std::fs::read_to_string(&git).ok()?;
+        // Linked worktree: "gitdir: <main>/.git/worktrees/<name>". A linked
+        // or oversized `.git` is not followed; the path's own name is used.
+        if !meta.is_file() || meta.len() > MAX_GITDIR_POINTER_BYTES {
+            return None;
+        }
+        let mut text = String::new();
+        std::fs::File::open(&git)
+            .ok()?
+            .take(MAX_GITDIR_POINTER_BYTES + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        if text.len() as u64 > MAX_GITDIR_POINTER_BYTES {
+            return None;
+        }
         let gitdir = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
         let gitdir = if gitdir.is_absolute() {
             gitdir
@@ -89,6 +113,45 @@ fn repository_root(dir: &Path) -> Option<PathBuf> {
             .or_else(|| Some(ancestor.to_path_buf()));
     }
     None
+}
+
+/// Whether `path` lies in a folder macOS guards with a privacy prompt:
+/// Desktop, Documents, Downloads, iCloud Drive, cloud storage and external
+/// volumes. Decided from the text alone, since checking the disk is what
+/// triggers the prompt. macOS volumes are usually case-insensitive.
+fn privacy_protected(path: &Path, home: &Path) -> bool {
+    fn normal(path: &Path) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        for part in path.to_string_lossy().split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                part => parts.push(part.to_lowercase()),
+            }
+        }
+        let path = format!("/{}", parts.join("/"));
+        match path.strip_prefix("/system/volumes/data") {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+                format!("/{}", rest.trim_start_matches('/'))
+            }
+            _ => path,
+        }
+    }
+    let path = normal(path);
+    let home = normal(home);
+    [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Library/Mobile Documents",
+        "Library/CloudStorage",
+    ]
+    .iter()
+    .map(|folder| format!("{home}/{}", folder.to_lowercase()))
+    .chain(["/volumes".to_string()])
+    .any(|root| path == root || path.starts_with(&format!("{root}/")))
 }
 
 #[cfg(test)]
@@ -156,6 +219,64 @@ mod tests {
             (dir.path().join("gone/t3-1234"), "t3-1234"),
         ] {
             assert_eq!(super::resolve(&path.to_string_lossy()), name, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn linked_or_oversized_git_pointers_are_not_followed() {
+        let dir = crate::storage::temporary_directory().unwrap();
+        let repo = dir.path().join("main-repo");
+        std::fs::create_dir_all(repo.join(".git/worktrees/feature")).unwrap();
+        let pointer = dir.path().join("pointer");
+        std::fs::write(
+            &pointer,
+            format!(
+                "gitdir: {}\n",
+                repo.join(".git/worktrees/feature").display()
+            ),
+        )
+        .unwrap();
+        let huge = dir.path().join("huge-pointer");
+        std::fs::create_dir_all(&huge).unwrap();
+        let mut text = std::fs::read_to_string(&pointer).unwrap();
+        text.push_str(&" ".repeat(64 * 1024));
+        std::fs::write(huge.join(".git"), text).unwrap();
+        assert_eq!(super::resolve(&huge.to_string_lossy()), "huge-pointer");
+        #[cfg(unix)]
+        {
+            let linked = dir.path().join("linked-pointer");
+            std::fs::create_dir_all(&linked).unwrap();
+            std::os::unix::fs::symlink(&pointer, linked.join(".git")).unwrap();
+            assert_eq!(super::resolve(&linked.to_string_lossy()), "linked-pointer");
+        }
+    }
+
+    #[test]
+    fn macos_privacy_protected_folders_are_recognised_from_the_path_alone() {
+        use std::path::Path;
+        let home = Path::new("/Users/u");
+        for (path, protected) in [
+            ("/Users/u/Desktop", true),
+            ("/Users/u/documents/app", true),
+            ("/Users/u/Downloads/x/y", true),
+            (
+                "/Users/u/Library/Mobile Documents/com~apple~CloudDocs/app",
+                true,
+            ),
+            ("/Users/u/Library/CloudStorage/Dropbox/app", true),
+            ("/Volumes/External/app", true),
+            ("/System/Volumes/Data/Users/u/Documents/app", true),
+            ("/Users/u/src/../Desktop/app", true),
+            ("/Users/u/DesktopApps/app", false),
+            ("/Users/u/src/app", false),
+            ("/Users/u/Library/Caches", false),
+            ("/Users/other/Documents/app", false),
+        ] {
+            assert_eq!(
+                super::privacy_protected(Path::new(path), home),
+                protected,
+                "{path}"
+            );
         }
     }
 }
