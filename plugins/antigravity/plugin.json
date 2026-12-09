@@ -2,30 +2,17 @@
   "schemaVersion": 1,
   "id": "antigravity",
   "name": "Antigravity",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "entry": "plugin.js",
   "icon": "icon.svg",
   "brandColor": "#4285F4",
-  "supportedModes": ["oauth", "local"],
-  "autoMode": "oauth",
+  "supportedModes": ["cli"],
+  "autoMode": "cli",
   "lines": [
-    {
-      "type": "progress",
-      "label": "Gemini Pro",
-      "scope": "overview",
-      "primaryOrder": 1
-    },
-    {
-      "type": "progress",
-      "label": "Gemini Flash",
-      "scope": "overview",
-      "primaryOrder": 2
-    },
-    {
-      "type": "progress",
-      "label": "Claude",
-      "scope": "overview",
-      "primaryOrder": 3
-    }
+    { "type": "progress", "label": "Gemini 5h", "scope": "overview", "primaryOrder": 1 },
+    { "type": "progress", "label": "Gemini Weekly", "scope": "overview", "primaryOrder": 2 },
+    { "type": "progress", "label": "Argon Weekly", "scope": "overview" },
+    { "type": "progress", "label": "Other 5h", "scope": "overview", "primaryOrder": 3 },
+    { "type": "progress", "label": "Other Weekly", "scope": "overview" }
   ]
 }

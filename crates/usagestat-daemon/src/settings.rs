@@ -250,21 +250,30 @@ impl SettingsApi {
     }
 
     fn view(&self, raw: &str, config: &AppConfig, loaded: &[LoadedProvider]) -> Value {
-        let document: toml::Value =
-            toml::from_str(raw).unwrap_or(toml::Value::Table(Default::default()));
-        let mut entries = document
+        let entries = provider_views(raw, loaded);
+        response_data(raw, config, self.refresh_override, entries, loaded)
+    }
+}
+
+fn provider_views(raw: &str, loaded: &[LoadedProvider]) -> Vec<Value> {
+    let document: toml::Value =
+        toml::from_str(raw).unwrap_or(toml::Value::Table(Default::default()));
+    // Show retired provider entries as the provider that now collects them.
+    let mut entries = usagestat_core::config::canonical_provider_entries(
+        document
             .get("providers")
             .and_then(toml::Value::as_array)
             .cloned()
-            .unwrap_or_default();
-        for provider in loaded {
-            if !entries.iter().any(|p| {
-                p.get("id").and_then(toml::Value::as_str) == Some(provider.manifest.id.as_str())
-            }) {
-                entries.push(toml::Value::try_from(json!({"id":provider.manifest.id,"enabled":provider.manifest.enabled_by_default})).expect("provider defaults"));
-            }
+            .unwrap_or_default(),
+    );
+    for provider in loaded {
+        if !entries.iter().any(|p| {
+            p.get("id").and_then(toml::Value::as_str) == Some(provider.manifest.id.as_str())
+        }) {
+            entries.push(toml::Value::try_from(json!({"id":provider.manifest.id,"enabled":provider.manifest.enabled_by_default})).expect("provider defaults"));
         }
-        let entries: Vec<Value> = entries.iter().filter_map(|entry| {
+    }
+    entries.iter().filter_map(|entry| {
             let table = entry.as_table()?;
             let mut value = json!({"enabled":true,"source":"auto","settings":{}});
             for key in ["id","instanceId","displayName","enabled","source","region","workspaceId","tabParent"] {
@@ -281,9 +290,7 @@ impl SettingsApi {
                 }
             }
             Some(value)
-        }).collect();
-        response_data(raw, config, self.refresh_override, entries, loaded)
-    }
+        }).collect()
 }
 
 fn response_data(
@@ -584,6 +591,16 @@ id = "claude" # primary account
 id = "codex"
 enabled = false
 "#;
+
+    #[test]
+    fn retired_antigravity_entries_show_as_the_enabled_antigravity_provider() {
+        let raw = "[[providers]]\nid = \"antigravity-ide\"\nsource = \"local\"\n\n[[providers]]\nid = \"antigravity-cli\"\nenabled = false\n";
+        let entries = provider_views(raw, &[loaded("antigravity")]);
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(entries[0]["id"], "antigravity");
+        assert_eq!(entries[0]["enabled"], true);
+        assert_eq!(entries[0]["source"], "auto");
+    }
 
     #[test]
     fn saves_edit_values_in_place_and_keep_comments_and_order() {

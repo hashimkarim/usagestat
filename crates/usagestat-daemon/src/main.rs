@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use usagestat_plugins::{discover_providers, probe_provider};
+use usagestat_plugins::{discover_providers, probe_provider_with_trigger};
 
 mod amp_usage;
 mod cliproxy;
@@ -370,7 +370,13 @@ fn start_poller(
         let mut hooks = hooks::Hooks::new();
         let mut sync_publisher = sync::Publisher::default();
         while !shutdown.load(Ordering::SeqCst) {
-            refresh_flag.swap(false, Ordering::AcqRel);
+            // Only POST /v1/refresh (the dashboard and client refresh buttons) sets
+            // the flag, so a cycle it starts is a refresh the user asked for.
+            let trigger = if refresh_flag.swap(false, Ordering::AcqRel) {
+                usagestat_core::ProbeTrigger::Manual
+            } else {
+                usagestat_core::ProbeTrigger::Scheduled
+            };
             let config_modified = std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
                 .ok();
@@ -407,7 +413,7 @@ fn start_poller(
                         Arc::clone(&shutdown),
                     ));
                     let snapshot = usagestat_core::process::with_cancellation(token, || {
-                        probe_provider(provider, source, configured)
+                        probe_provider_with_trigger(provider, source, configured, trigger)
                     });
                     if shutdown.load(Ordering::SeqCst) {
                         break;

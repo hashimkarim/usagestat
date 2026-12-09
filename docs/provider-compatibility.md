@@ -14,10 +14,10 @@ Manifest modes are declarations, not proof that the script implements distinct p
 Scripts that do not branch on `sourceMode` may share one mechanism across declared modes;
 the source audit records that fact rather than promising a separate web/OAuth/CLI flow.
 Manual web credentials and automatic browser import are separate. See
-[browser authentication](browser-authentication.md), [native paths](provider-paths.md),
-[Codex auth](codex-authentication.md), and [IDE discovery](ide-discovery.md).
+[browser authentication](browser-authentication.md), [native paths](provider-paths.md)
+and [Codex auth](codex-authentication.md).
 
-Inventory: 125 providers; 168 declared provider/source pairs.
+Inventory: 123 providers; 164 declared provider/source pairs.
 
 | Provider | Source | Auto selects | Mechanisms in entry | Linux | macOS | Windows |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -30,11 +30,7 @@ Inventory: 125 providers; 168 declared provider/source pairs.
 | [alibaba-token-plan](../plugins/alibaba-token-plan/plugin.js) | web | web | manual web credential | I | I | I |
 | [amp](../plugins/amp/plugin.js) | api | local | configured token/key, files | P | P | P |
 | [amp](../plugins/amp/plugin.js) | local | local | configured token/key, files | P | P | P |
-| [antigravity](../plugins/antigravity/plugin.js) | oauth | oauth | configured token/key, files, SQLite, OS store, IDE process | I | I | I |
-| [antigravity](../plugins/antigravity/plugin.js) | local | oauth | configured token/key, files, SQLite, OS store, IDE process | I | I | I |
-| [antigravity-cli](../plugins/antigravity-cli/plugin.js) | oauth | oauth | files, OS store | I | I | I |
-| [antigravity-cli](../plugins/antigravity-cli/plugin.js) | local | oauth | files, OS store | I | I | I |
-| [antigravity-ide](../plugins/antigravity-ide/plugin.js) | local | local | IDE process | I | I | I |
+| [antigravity](../plugins/antigravity/plugin.js) | cli | cli | CLI helper | I | I | I |
 | [atlascloud](../plugins/atlascloud/plugin.js) | api | api | configured token/key, native bundled-provider adapter | I | I | I |
 | [augment](../plugins/augment/plugin.js) | oauth | oauth | files | P | P | P |
 | [augment](../plugins/augment/plugin.js) | local | oauth | files | P | P | P |
@@ -206,9 +202,7 @@ The same entry is audited once when several manifest modes share it.
 | [alibaba](../plugins/alibaba/plugin.js) | Configured credentials and HTTP request code inspected; real credentials, API responses and provider/account behavior remain unverified on each OS. | Shared native host primitives only; provider fixture pending |
 | [alibaba-token-plan](../plugins/alibaba-token-plan/plugin.js) | Configured credentials and HTTP request code inspected; real credentials, API responses and provider/account behavior remain unverified on each OS. | Shared native host primitives only; provider fixture pending |
 | [amp](../plugins/amp/plugin.js) | Home-relative CLI secrets layout carried from baseline; native upstream directories and overrides need verification. | Shared native host primitives only; provider fixture pending |
-| [antigravity](../plugins/antigravity/plugin.js) | Native IDE roots and profile/cache isolation fixtures; private OAuth schema/current app still unverified. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh. | [provider-remaining-paths.test.cjs](../tests/provider-remaining-paths.test.cjs), [ide_discovery.py](../tools/portability/ide_discovery.py), [inspo-sync-20260929.test.cjs](../tests/inspo-sync-20260929.test.cjs), [antigravity-access.test.cjs](../tests/antigravity-access.test.cjs), [provider-inspo-20261026.test.cjs](../tests/provider-inspo-20261026.test.cjs) |
-| [antigravity-cli](../plugins/antigravity-cli/plugin.js) | Exact gemini/antigravity account only; upstream keyring target/encoding and CLI-state versions need verification. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh. | [inspo-sync-20260929.test.cjs](../tests/inspo-sync-20260929.test.cjs), [antigravity-access.test.cjs](../tests/antigravity-access.test.cjs), [provider-inspo-20261026.test.cjs](../tests/provider-inspo-20261026.test.cjs) |
-| [antigravity-ide](../plugins/antigravity-ide/plugin.js) | Native discovery/argument fixtures; real IDE version and process permissions pending #12/#20. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. | [ide_discovery.py](../tools/portability/ide_discovery.py), [inspo-sync-20260929.test.cjs](../tests/inspo-sync-20260929.test.cjs), [provider-inspo-20261026.test.cjs](../tests/provider-inspo-20261026.test.cjs) |
+| [antigravity](../plugins/antigravity/plugin.js) | Runs only the official `agy usage --json` (agy 1.5.22+) under the user environment, never reading Antigravity credentials, Cloud Code APIs or the IDE language server (Google Antigravity terms). Scheduled probes run agy at most every 5 minutes per instance; manual refreshes bypass. Fixtures use sanitized agy 1.5.27 output; live accounts remain unverified. | [antigravity-cli-usage.test.cjs](../tests/antigravity-cli-usage.test.cjs), [agy.rs](../crates/usagestat-plugins/src/agy.rs), [runtime.rs](../crates/usagestat-plugins/src/runtime.rs) |
 | [atlascloud](../plugins/atlascloud/plugin.js) | Vendored CodexBar provider with a bounded native asynchronous host adapter and explicit credential/endpoint routing. Disabled by default. Adapter fixtures do not qualify real credentials, browser import, or every optional upstream workflow; cache TTL is not persisted. | [bundled-providers.test.cjs](../tests/bundled-providers.test.cjs), [provider-inspo-20261026.test.cjs](../tests/provider-inspo-20261026.test.cjs) |
 | [augment](../plugins/augment/plugin.js) | Home auth file plus a Linux-only VS Code fallback; native IDE roots/profile selection remain to port. | Shared native host primitives only; provider fixture pending |
 | [aws-bedrock](../plugins/aws-bedrock/plugin.js) | Configured credentials and HTTP request code inspected; real credentials, API responses and provider/account behavior remain unverified on each OS. | Shared native host primitives only; provider fixture pending |

@@ -4,19 +4,36 @@ use rquickjs::{
     Array, Context, Ctx, Object, Runtime, Value, context::EvalOptions, promise::MaybePromise,
 };
 use usagestat_core::{
-    BarChartPoint, LoadedProvider, MetricLine, ProgressFormat, ProviderConfig, ProviderManifest,
-    UsageSnapshot, paths,
+    BarChartPoint, LoadedProvider, MetricLine, ProbeTrigger, ProgressFormat, ProviderConfig,
+    ProviderManifest, UsageSnapshot, paths,
 };
 
+/// Probe as a scheduled collection. See [`probe_provider_with_trigger`].
 pub fn probe_provider(
     provider: &LoadedProvider,
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
 ) -> UsageSnapshot {
+    probe_provider_with_trigger(
+        provider,
+        source_mode,
+        provider_config,
+        ProbeTrigger::Scheduled,
+    )
+}
+
+/// `trigger` lets providers that throttle a vendor CLI honor a refresh the
+/// user asked for.
+pub fn probe_provider_with_trigger(
+    provider: &LoadedProvider,
+    source_mode: &str,
+    provider_config: Option<&ProviderConfig>,
+    trigger: ProbeTrigger,
+) -> UsageSnapshot {
     let mut snapshot = if source_mode == "custom" {
         probe_custom(provider, provider_config)
     } else {
-        probe_native(provider, source_mode, provider_config)
+        probe_native(provider, source_mode, provider_config, trigger)
     };
     if let Some(config) = provider_config {
         if let Some(id) = &config.instance_id {
@@ -101,6 +118,7 @@ fn probe_native(
     provider: &LoadedProvider,
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
+    trigger: ProbeTrigger,
 ) -> UsageSnapshot {
     if let Some(error) = provider.manifest.check_mode(source_mode) {
         return UsageSnapshot::error(
@@ -135,13 +153,15 @@ fn probe_native(
     };
 
     ctx.with(|ctx| {
-        run_in_context(ctx, provider, source_mode, provider_config).unwrap_or_else(|message| {
-            UsageSnapshot::error(
-                provider.manifest.id.clone(),
-                provider.manifest.name.clone(),
-                message,
-            )
-        })
+        run_in_context(ctx, provider, source_mode, provider_config, trigger).unwrap_or_else(
+            |message| {
+                UsageSnapshot::error(
+                    provider.manifest.id.clone(),
+                    provider.manifest.name.clone(),
+                    message,
+                )
+            },
+        )
     })
 }
 
@@ -150,9 +170,16 @@ fn run_in_context(
     provider: &LoadedProvider,
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
+    trigger: ProbeTrigger,
 ) -> Result<UsageSnapshot, String> {
-    inject_context(&ctx, &provider.manifest, source_mode, provider_config)
-        .map_err(|_| "host api injection failed".to_string())?;
+    inject_context(
+        &ctx,
+        &provider.manifest,
+        source_mode,
+        provider_config,
+        trigger,
+    )
+    .map_err(|_| "host api injection failed".to_string())?;
 
     ctx.eval::<(), _>(include_str!("bundled_provider.js").as_bytes())
         .map_err(|_| "bundled provider adapter injection failed".to_string())?;
@@ -290,6 +317,7 @@ fn inject_context(
     manifest: &ProviderManifest,
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
+    trigger: ProbeTrigger,
 ) -> rquickjs::Result<()> {
     let globals = ctx.globals();
     let app = Object::new(ctx.clone())?;
@@ -373,6 +401,7 @@ fn inject_context(
             .and_then(|c| c.instance_id.as_deref())
             .unwrap_or(&manifest.id),
         provider_config,
+        trigger,
     )?;
     Ok(())
 }
@@ -653,57 +682,78 @@ mod provider_sync_tests {
         }
     }
 
-    #[test]
-    fn antigravity_discovery_runs_with_native_host_wrappers() {
-        let script = format!(
-            r#"
-            __usagestat_ctx.host.ls._discoverReportRaw = function(raw) {{
-                if (JSON.parse(raw).processName !== 'language_server') throw new Error('unexpected discovery');
-                return JSON.stringify({{status:'ready',result:{{ports:[12345],csrf:'fixture'}}}});
-            }};
-            __usagestat_ctx.host.http.request = function(req) {{
-                if (req.headers['x-codeium-csrf-token'] !== 'fixture') throw new Error('lost CSRF token');
-                return {{status:200,bodyText:JSON.stringify({{userStatus:{{userTier:{{name:'Fixture'}},cascadeModelConfigData:{{clientModelConfigs:[
-                    {{label:'Gemini Pro',quotaInfo:{{remainingFraction:0.75}}}}
-                ]}}}}}})}};
-            }};
-            {}"#,
-            include_str!("../../../plugins/antigravity/plugin.js")
-        );
-        let snapshot = probe_provider(&fixture(&script), "auto", None);
-        assert_eq!(snapshot.plan.as_deref(), Some("Fixture"), "{snapshot:?}");
-        assert!(matches!(&snapshot.metrics[0], MetricLine::Progress { used, .. } if *used == 25.0));
+    fn antigravity(instance: &str) -> (LoadedProvider, ProviderConfig) {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/antigravity");
+        let config = toml::from_str(&format!("id='antigravity'\ninstanceId='{instance}'")).unwrap();
+        (crate::load_provider(&dir).unwrap(), config)
     }
 
     #[test]
-    fn antigravity_oauth_database_runs_with_native_helpers() {
-        let script = format!(
-            r#"
-            const ctx = __usagestat_ctx;
-            ctx.provider = {{settings:{{ideVariant:'antigravity'}}}};
-            const db = ctx.host.fs.appSupportPath('Antigravity/User/globalStorage/state.vscdb');
-            if (!db) throw new Error('no app support path');
-            ctx.host.fs.exists = path => path === db;
-            ctx.host.fs.readText = () => {{throw new Error('unexpected cache read');}};
-            ctx.host.ls._discoverReportRaw = () => {{throw new Error('selected profile used discovery');}};
-            const field = (n, s) => String.fromCharCode(n * 8 + 2, s.length) + s;
-            const token = 'synthetic-access';
-            const inner = ctx.base64.encode(field(1, token));
-            const outer = ctx.base64.encode(field(1, field(1,'oauthTokenInfoSentinelKey') + field(2, field(1,inner))));
-            ctx.host.sqlite.query = path => {{
-                if (path !== db) throw new Error('wrong profile');
-                return JSON.stringify([{{value:outer}}]);
-            }};
-            ctx.host.http.request = req => {{
-                if (req.headers.Authorization !== 'Bearer ' + token) throw new Error('lost access token');
-                return {{status:200,bodyText:JSON.stringify({{models:{{fixture:{{displayName:'Gemini Pro',quotaInfo:{{remainingFraction:0.75}}}}}}}})}};
-            }};
-            {}"#,
-            include_str!("../../../plugins/antigravity/plugin.js")
+    fn antigravity_reads_agy_usage_and_throttles_scheduled_probes() {
+        crate::agy::tests::fake_agy(
+            include_str!("../../../tests/fixtures/antigravity/agy-usage.json"),
+            "",
+            0,
         );
-        let snapshot = probe_provider(&fixture(&script), "auto", None);
-        assert_ne!(snapshot.source.as_deref(), Some("error"), "{snapshot:?}");
-        assert!(matches!(&snapshot.metrics[0], MetricLine::Progress { used, .. } if *used == 25.0));
+        let (provider, config) = antigravity("runtime-agy-throttle");
+        let probe =
+            |trigger| probe_provider_with_trigger(&provider, "auto", Some(&config), trigger);
+        let first = probe(ProbeTrigger::Scheduled);
+        assert_eq!(first.source.as_deref(), Some("cli"), "{first:?}");
+        let labels: Vec<_> = first
+            .metrics
+            .iter()
+            .map(|line| match line {
+                MetricLine::Progress { label, used, .. } => format!("{label} {used}"),
+                other => panic!("unexpected line {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Gemini 5h 25",
+                "Gemini Weekly 50",
+                "Other 5h 0",
+                "Other Weekly 100"
+            ]
+        );
+        let second = probe(ProbeTrigger::Scheduled);
+        assert_eq!(
+            crate::agy::tests::fake_runs(),
+            1,
+            "a scheduled probe within 5 minutes ran agy"
+        );
+        assert_eq!(second.fetched_at, first.fetched_at);
+        probe(ProbeTrigger::Manual);
+        assert_eq!(
+            crate::agy::tests::fake_runs(),
+            2,
+            "a manual refresh must run agy"
+        );
+    }
+
+    #[test]
+    fn antigravity_reports_sign_in_and_update_errors_from_agy() {
+        let (provider, config) = antigravity("runtime-agy-errors");
+        for (stderr, state, message) in [
+            (
+                "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n",
+                usagestat_core::model::ProviderState::MissingAuth,
+                "Sign in to Antigravity (run `agy`) to see limits.",
+            ),
+            (
+                "Error: unexpected argument \"usage\".\n",
+                usagestat_core::model::ProviderState::Failed,
+                "Update Antigravity to 1.5.22 or newer to see limits.",
+            ),
+        ] {
+            crate::agy::tests::fake_agy("", stderr, 1);
+            let snapshot =
+                probe_provider_with_trigger(&provider, "auto", Some(&config), ProbeTrigger::Manual);
+            assert_eq!(snapshot.state, Some(state), "{snapshot:?}");
+            assert!(error_text(&snapshot).ends_with(message), "{snapshot:?}");
+        }
     }
 
     #[test]

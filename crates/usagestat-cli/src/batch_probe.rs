@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use usagestat_core::process::{self, CancellationToken};
 use usagestat_core::{LoadedProvider, ProviderConfig, UsageSnapshot};
-use usagestat_plugins::probe_provider;
+use usagestat_plugins::probe_provider_with_trigger;
 
 pub fn probe_timeout_secs() -> u64 {
     std::env::var("USAGESTAT_PROBE_TIMEOUT_SEC")
@@ -44,7 +44,13 @@ pub fn run_probe_with_timeout(
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let snapshot = process::with_cancellation(worker_cancellation, || {
-            probe_provider(&provider_thread, &source_thread, config_thread.as_ref())
+            // A command the user ran is a manual refresh.
+            probe_provider_with_trigger(
+                &provider_thread,
+                &source_thread,
+                config_thread.as_ref(),
+                usagestat_core::ProbeTrigger::Manual,
+            )
         });
         let _ = tx.send(snapshot);
     });

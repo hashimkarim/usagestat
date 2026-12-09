@@ -383,6 +383,7 @@ pub fn inject<'js>(
     plugin_id: &str,
     usage_id: &str,
     provider_config: Option<&usagestat_core::ProviderConfig>,
+    trigger: usagestat_core::ProbeTrigger,
 ) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
     inject_log(ctx, &host, plugin_id)?;
@@ -391,6 +392,9 @@ pub fn inject<'js>(
     inject_codex(ctx, &host)?;
     if plugin_id == "claude" {
         inject_claude_quota(ctx, &host)?;
+    }
+    if plugin_id == "antigravity" {
+        inject_agy(ctx, &host, usage_id, trigger)?;
     }
     let crypto = Object::new(ctx.clone())?;
     crypto.set(
@@ -431,7 +435,6 @@ pub fn inject<'js>(
     )?;
     host.set("cursorPaths", cursor_paths)?;
     inject_keychain(ctx, &host, plugin_id)?;
-    inject_ls(ctx, &host)?;
     inject_http(ctx, &host, plugin_id, provider_config)?;
     inject_command(ctx, &host)?;
     inject_aws(ctx, &host)?;
@@ -444,7 +447,6 @@ pub fn inject<'js>(
     inject_fireworks(ctx, &host, plugin_id)?;
     probe_ctx.set("host", host)?;
     patch_http_wrapper(ctx)?;
-    patch_ls_wrapper(ctx)?;
     patch_ccusage_wrapper(ctx)?;
     patch_local_usage_wrapper(ctx)?;
     patch_usage_daily_wrapper(ctx)?;
@@ -736,6 +738,28 @@ fn inject_claude_quota<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Res
     host.set("claude", claude)
 }
 
+/// Only `agy usage --json`, throttled per provider instance. See `crate::agy`.
+fn inject_agy<'js>(
+    ctx: &Ctx<'js>,
+    host: &Object<'js>,
+    usage_id: &str,
+    trigger: usagestat_core::ProbeTrigger,
+) -> rquickjs::Result<()> {
+    let agy = Object::new(ctx.clone())?;
+    let key = usage_id.to_owned();
+    agy.set(
+        "usageJson",
+        Function::new(
+            ctx.clone(),
+            move |inner: Ctx<'_>| -> rquickjs::Result<String> {
+                serde_json::to_string(&crate::agy::usage(&key, trigger))
+                    .map_err(|error| Exception::throw_message(&inner, &error.to_string()))
+            },
+        )?,
+    )?;
+    host.set("agy", agy)
+}
+
 fn inject_codex<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Result<()> {
     let codex = Object::new(ctx.clone())?;
     codex.set(
@@ -1022,61 +1046,6 @@ fn inject_keychain<'js>(
     Ok(())
 }
 
-fn inject_ls<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Result<()> {
-    let ls_obj = Object::new(ctx.clone())?;
-    for (name, detailed) in [("_discoverRaw", false), ("_discoverReportRaw", true)] {
-        ls_obj.set(
-            name,
-            Function::new(
-                ctx.clone(),
-                move |ctx_inner: Ctx<'_>, req_json: String| -> rquickjs::Result<String> {
-                    let request: crate::language_server::Request = serde_json::from_str(&req_json)
-                        .map_err(|_| {
-                            Exception::throw_message(
-                                &ctx_inner,
-                                "invalid language-server discovery request",
-                            )
-                        })?;
-                    let report = crate::language_server::discover(&request);
-                    let json = if detailed {
-                        serde_json::to_string(&report)
-                    } else {
-                        serde_json::to_string(&report.result)
-                    };
-                    json.map_err(|_| {
-                        Exception::throw_message(
-                            &ctx_inner,
-                            "language-server discovery serialization failed",
-                        )
-                    })
-                },
-            )?,
-        )?;
-    }
-    host.set("ls", ls_obj)?;
-    Ok(())
-}
-
-fn patch_ls_wrapper(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
-    ctx.eval::<(), _>(
-        r#"
-        (function() {
-            if (!__usagestat_ctx.host.ls || !__usagestat_ctx.host.ls._discoverRaw) return;
-            var rawFn = __usagestat_ctx.host.ls._discoverRaw;
-            __usagestat_ctx.host.ls.discoverStatus = function(opts) {
-                return JSON.parse(__usagestat_ctx.host.ls._discoverReportRaw(JSON.stringify(opts || {})));
-            };
-            __usagestat_ctx.host.ls.discover = function(opts) {
-                var response = rawFn(JSON.stringify(opts || {}));
-                if (response === "null") return null;
-                try { return JSON.parse(response); } catch (_) { return null; }
-            };
-        })();
-        "#
-        .as_bytes(),
-    )
-}
-
 fn inject_http<'js>(
     ctx: &Ctx<'js>,
     host: &Object<'js>,
@@ -1320,11 +1289,6 @@ fn inject_utils(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             };
 
             ctx.util = {
-                antigravityHubUserAgent: function() {
-                    var platform = ctx.app.platform === "macos" ? "darwin" : ctx.app.platform;
-                    var arch = ["aarch64", "arm64"].includes(ctx.app.architecture) ? "arm64" : "amd64";
-                    return "antigravity/hub/2.9.1 " + platform + "/" + arch;
-                },
                 tryParseJson: function(text) {
                     try { return JSON.parse(text); } catch (_) { return null; }
                 },
@@ -1368,48 +1332,6 @@ fn inject_utils(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                     var lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
                     start.setUTCDate(Math.min(day, lastDay));
                     return end.getTime() - start.getTime();
-                },
-                // Shared by Antigravity's IDE and OAuth quota-summary routes.
-                groupedQuotaLines: function(data) {
-                    var summaries = (Array.isArray(data) ? data : [data]).map(function(body) {
-                        if (!body || (body.code != null && !["0","ok","success"].includes(String(body.code).toLowerCase()))) return null;
-                        var summary=body.response || body.summary || body;
-                        return Array.isArray(summary.groups) ? summary.groups : null;
-                    }).filter(function(groups) {return groups!==null;});
-                    // A recognized empty summary is authoritative; null permits legacy fallback.
-                    if (!summaries.length) return null;
-                    var specs=[['gemini-5h','Gemini Session',18000000],['gemini-weekly','Gemini Weekly',604800000],
-                        ['3p-5h','Claude/GPT Session',18000000],['3p-weekly','Claude/GPT Weekly',604800000]];
-                    var fraction=function(bucket) {
-                        if (!bucket || bucket.disabled===true || (bucket.disabled!=null && typeof bucket.disabled!=='boolean')) return null;
-                        var value=bucket.remainingFraction ?? (bucket.remaining && (bucket.remaining.remainingFraction ??
-                            (bucket.remaining.case==='remainingFraction' ? bucket.remaining.value : undefined)));
-                        return typeof value==='number' && Number.isFinite(value) ? value : null;
-                    };
-                    var line=function(label,bucket,period) {
-                        var value=fraction(bucket);
-                        return value===null ? ctx.line.text({label:label,value:'Unavailable'}) :
-                            ctx.line.progress({label:label,used:Math.max(0,Math.min(100,(1-value)*100)),limit:100,
-                                format:{kind:'percent'},periodDurationMs:period,resetsAt:ctx.util.toIso(bucket.resetTime) || undefined});
-                    };
-                    var buckets=summaries.flat().filter(function(group) {return group && group.displayName!=='Gemini 4 Argon';})
-                        .flatMap(function(group) {return Array.isArray(group.buckets) ? group.buckets : [];});
-                    var lines=[];
-                    for(var spec of specs) {
-                        var candidates=buckets.filter(function(bucket) {return bucket && bucket.bucketId===spec[0];});
-                        if(candidates.length) lines.push(line(spec[1],candidates.find(function(bucket) {return fraction(bucket)!==null;}) || candidates[0],spec[2]));
-                    }
-                    for(var groups of summaries) {
-                        var argon=groups.filter(function(group) {return group && group.displayName==='Gemini 4 Argon';})
-                            .flatMap(function(group) {return Array.isArray(group.buckets) ? group.buckets : [];})
-                            .filter(function(bucket) {return bucket && bucket.window==='weekly';});
-                        if(argon.length!==1 || typeof argon[0].bucketId!=='string' || !argon[0].bucketId.trim() ||
-                            specs.some(function(spec) {return spec[0]===argon[0].bucketId;}) || fraction(argon[0])===null) continue;
-                        var index=lines.findIndex(function(item) {return item.label.startsWith('Claude/GPT');});
-                        lines.splice(index<0 ? lines.length : index,0,line('Gemini 4 Argon Weekly',argon[0],604800000));
-                        break;
-                    }
-                    return lines;
                 },
                 retryOnceOnAuth: function(opts) {
                     var first = opts.request(null);

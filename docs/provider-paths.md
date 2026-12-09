@@ -97,16 +97,10 @@ Resolution references checked 2026-09-07:
 [Codex native home resolver](https://github.com/openai/codex/blob/main/codex-rs/utils/home-dir/src/lib.rs),
 [SQLite immutable URI semantics](https://www.sqlite.org/uri.html#uriimmutable).
 
-Antigravity's combined provider now searches only native `Antigravity` and
-`Antigravity IDE` roots. `settings.ideVariant` (`antigravity` or
-`antigravity-ide`) or `settings.userDataDir` selects a database without trying
-another process, CLI store or profile. Multiple discovered databases with auth
-require selection. Refreshed-token cache entries include a hash of the selected
-database path and its refresh-token identity; old unscoped entries are ignored.
-Native process ambiguity/denial remains explicit. The separate CLI provider
-reads only the exact `gemini` / `antigravity` account, with no service-only retry.
-These carried credential formats still need qualification with current app
-versions; root portability does not verify a private schema.
+Antigravity reads no files, databases or credential stores. It finds `agy` on
+`PATH`, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, and
+runs `agy usage --json` with your normal environment and home. See
+[provider sources](provider-sources.md#antigravity).
 
 The Devin provider supports `settings.authSource` (`auto`, `cli`, `ide`, `manual`),
 `settings.credentialsPath`, and `settings.ideVariant` (`devin`, `devin-next`,

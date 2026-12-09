@@ -229,12 +229,11 @@
       "id": "antigravity",
       "manifest": "plugins/antigravity/plugin.json",
       "entry": "plugins/antigravity/plugin.js",
-      "entrySha256": "84f7fcb2cb2a39a4f3fc77a8b7566cdc822224134a283d1cc0b88bf5113fdbc6",
+      "entrySha256": "817db9c1a750893d85531c72ed87a30d1df119ace5400fa90e0bb4d40dcbfdff",
       "declaredModes": [
-        "oauth",
-        "local"
+        "cli"
       ],
-      "autoMode": "oauth",
+      "autoMode": "cli",
       "osStatus": {
         "linux": "I",
         "macos": "I",
@@ -242,103 +241,19 @@
       },
       "liveCredentialQualification": "unverified",
       "methods": [
-        "configured token/key",
-        "files",
-        "SQLite",
-        "OS store",
-        "IDE process"
+        "CLI helper"
       ],
       "hostCalls": [
-        "crypto.sha256Hex",
-        "fs.appSupportPath",
-        "fs.exists",
-        "fs.readText",
-        "fs.writeText",
-        "http.request",
-        "keychain.readGenericPassword",
-        "ls.discover",
-        "ls.discoverStatus",
-        "sqlite.query"
+        "agy.usageJson"
       ],
       "literalPathEvidence": [],
       "branchesOnSourceMode": false,
       "fixtures": [
-        "tests/provider-remaining-paths.test.cjs",
-        "tools/portability/ide_discovery.py",
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/antigravity-access.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
+        "tests/antigravity-cli-usage.test.cjs",
+        "crates/usagestat-plugins/src/agy.rs",
+        "crates/usagestat-plugins/src/runtime.rs"
       ],
-      "auditNote": "Native IDE roots and profile/cache isolation fixtures; private OAuth schema/current app still unverified. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh."
-    },
-    {
-      "id": "antigravity-cli",
-      "manifest": "plugins/antigravity-cli/plugin.json",
-      "entry": "plugins/antigravity-cli/plugin.js",
-      "entrySha256": "bb2b29f90789ea6efe036aa2763cb6d5a73b83d60ca34856079d2d72b8887734",
-      "declaredModes": [
-        "oauth",
-        "local"
-      ],
-      "autoMode": "oauth",
-      "osStatus": {
-        "linux": "I",
-        "macos": "I",
-        "windows": "I"
-      },
-      "liveCredentialQualification": "unverified",
-      "methods": [
-        "files",
-        "OS store"
-      ],
-      "hostCalls": [
-        "fs.exists",
-        "http.request",
-        "keychain.readGenericPassword",
-        "keychain.writeGenericPasswordForAccount"
-      ],
-      "literalPathEvidence": [
-        "~/.gemini/antigravity-cli"
-      ],
-      "branchesOnSourceMode": false,
-      "fixtures": [
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/antigravity-access.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
-      ],
-      "auditNote": "Exact gemini/antigravity account only; upstream keyring target/encoding and CLI-state versions need verification. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks. HTTP 403 quota permission denials remain distinct from expired authentication; fixtures preserve model fallback and one 401 refresh."
-    },
-    {
-      "id": "antigravity-ide",
-      "manifest": "plugins/antigravity-ide/plugin.json",
-      "entry": "plugins/antigravity-ide/plugin.js",
-      "entrySha256": "99ab647e100e8095da355189c068101cd91e405c411b15bbd86175e8542121b0",
-      "declaredModes": [
-        "local"
-      ],
-      "autoMode": "local",
-      "osStatus": {
-        "linux": "I",
-        "macos": "I",
-        "windows": "I"
-      },
-      "liveCredentialQualification": "unverified",
-      "methods": [
-        "IDE process"
-      ],
-      "hostCalls": [
-        "http.request",
-        "ls.discover",
-        "ls.discoverStatus"
-      ],
-      "literalPathEvidence": [],
-      "branchesOnSourceMode": false,
-      "fixtures": [
-        "tools/portability/ide_discovery.py",
-        "tests/inspo-sync-20260929.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
-      ],
-      "auditNote": "Native discovery/argument fixtures; real IDE version and process permissions pending #12/#20. Grouped session/weekly quota fixtures cover Starter, unknown values, explicit cadence and legacy fallbacks."
+      "auditNote": "Runs only the official `agy usage --json` (agy 1.5.22+) under the user environment, never reading Antigravity credentials, Cloud Code APIs or the IDE language server (Google Antigravity terms). Scheduled probes run agy at most every 5 minutes per instance; manual refreshes bypass. Fixtures use sanitized agy 1.5.27 output; live accounts remain unverified."
     },
     {
       "id": "atlascloud",

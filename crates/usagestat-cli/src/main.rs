@@ -2404,7 +2404,7 @@ fn normalize_provider_id(id: &str) -> &str {
         "kimi-k2" | "kimik2" => "kimi-k2",
         "jetbrains" | "jetbrains-ai-assistant" => "jetbrains-ai-assistant",
         "z-ai" | "zai" => "zai",
-        other => other,
+        other => usagestat_core::config::retired_provider_replacement(other).unwrap_or(other),
     }
 }
 

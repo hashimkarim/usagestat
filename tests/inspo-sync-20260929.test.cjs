@@ -1,7 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {load, metric, response} = require('./provider-sync-harness.cjs');
-const {providerHarness} = require('./provider-harness.cjs');
 
 function mistral(billing) {
   return load('mistral', {provider: {cookieHeader: 'session=fixture'}, request: req =>
@@ -44,109 +43,4 @@ test('Z.ai distinguishes unavailable plan quotas while retaining recognized wind
     assert.equal(result.lines.filter(line => line.type === 'progress').length, limits.length > 1 ? 1 : 0);
     if (limits.length > 1) assert.equal(metric(result, 'Session').used, 25);
   }
-});
-
-function grouped(starter) {
-  return {groups: ['Gemini Models', 'Claude and GPT models'].map((displayName, index) => ({displayName, buckets: [
-    {bucketId: (index ? '3p' : 'gemini') + '-weekly', displayName: 'Weekly Limit', window: 'weekly', remainingFraction: 0.75},
-    ...(starter ? [] : [{bucketId: (index ? '3p' : 'gemini') + '-5h', displayName: 'Five Hour Limit', window: '5h', remainingFraction: 0.5}]),
-  ]}))};
-}
-
-const credentials = JSON.stringify({token: {access_token: 'fixture-bearer', expiry: '2999-01-01T00:00:00Z'}});
-for (const provider of ['antigravity', 'antigravity-cli']) {
-  for (const starter of [true, false]) test(`${provider}: preserves grouped ${starter ? 'Starter weekly-only' : 'weekly and session'} OAuth quotas`, () => {
-    const app = providerHarness(provider, {host: {ls: {discoverStatus: () => ({status: 'missing'})},
-      keychain: {readGenericPassword: () => credentials}}, http: req => {
-      assert.equal(req.headers.Authorization, 'Bearer fixture-bearer');
-      if (req.url.endsWith(':loadCodeAssist')) return response({cloudaicompanionProject: 'account-project', currentTier: {name: 'Starter'}});
-      assert.ok(req.url.endsWith(':retrieveUserQuotaSummary'));
-      assert.equal(req.timeoutMs, 2000);
-      assert.deepEqual(JSON.parse(req.bodyText), {project: 'account-project'});
-      return response({response: grouped(starter)});
-    }});
-    const result = app.probe();
-    assert.equal(result.lines.length, starter ? 2 : 4);
-    assert.equal(metric(result, 'Gemini Weekly').used, 25);
-    assert.equal(metric(result, 'Claude/GPT Weekly').periodDurationMs, 7 * 24 * 60 * 60 * 1000);
-    assert.equal(Boolean(metric(result, 'Gemini Session')), !starter);
-    if (!starter) assert.equal(metric(result, 'Gemini Session').periodDurationMs, 5 * 60 * 60 * 1000);
-    assert.equal(app.calls.http.length, 3);
-  });
-}
-
-for (const provider of ['antigravity', 'antigravity-ide']) test(`${provider}: IDE uses grouped quotas even when identity metadata is unavailable`, () => {
-  const app = providerHarness(provider, {host: {ls: {discoverStatus: () => ({status: 'ready', result: {ports: [12345], csrf: 'fixture'}})}},
-    http: req => {
-      if (req.url.endsWith('/RetrieveUserQuotaSummary')) {
-        assert.equal(req.timeoutMs, 2000);
-        assert.deepEqual(JSON.parse(req.bodyText), {forceRefresh: true});
-        return response({summary: grouped(true)});
-      }
-      return response({});
-    }});
-  const result = app.probe();
-  assert.equal(metric(result, 'Gemini Weekly').used, 25);
-  assert.equal(metric(result, 'Claude/GPT Weekly').used, 25);
-  assert.ok(!app.calls.http.some(req => req.url.includes('/GetCommandModelConfigs')));
-});
-
-test('Antigravity recognized bucket IDs preserve unavailable values without assigning future pools', () => {
-  const app = load('zai'); // Use the shipped shared parser without any external request.
-  const lines = app.ctx.util.groupedQuotaLines({groups: [{displayName: 'Gemini Models', buckets: [
-    {bucketId: 'gemini-weekly', displayName: 'Five Hour Limit', window: 'weekly', remainingFraction: 1},
-    {bucketId: 'opaque', displayName: 'Weekly Limit', window: 'unknown', remaining: {remainingFraction: 0.5}},
-    {bucketId: 'gemini-5h', remainingFraction: 1, disabled: true},
-    {bucketId: '3p-weekly'},
-  ]}]});
-  assert.equal(lines[0].value,'Unavailable');
-  assert.equal(lines[1].periodDurationMs,604800000);
-  assert.equal(lines[1].used,0);
-  assert.equal(lines[2].type, 'text');
-  assert.equal(lines[2].value, 'Unavailable');
-  assert.equal(lines.length,3);
-});
-
-test('Antigravity handles protobuf quota values for known pool IDs', () => {
-  const app = load('antigravity');
-  const buckets = [
-    {bucketId: 'gemini-5h', window: '5-hour', remaining: {case: 'remainingFraction', value: 0.75}},
-    {bucketId: 'gemini-weekly', window: ' ', remainingFraction: 0.5},
-    {bucketId: 'unknown', displayName: 'Biweekly Limit', remainingFraction: 0.25},
-  ];
-  for (const code of [undefined, 0, '0', 'OK', 'ok', 'SUCCESS', 'success']) {
-    const lines = app.ctx.util.groupedQuotaLines({code, groups: [{buckets}]});
-    assert.equal(lines[0].used, 25);
-    assert.equal(lines[0].periodDurationMs, 18000000);
-    assert.equal(lines[1].periodDurationMs, 604800000);
-    assert.equal(lines.length,2);
-  }
-  assert.equal(app.ctx.util.groupedQuotaLines({code:403,groups:[{buckets}]}),null);
-  assert.deepEqual(Array.from(app.ctx.util.groupedQuotaLines({groups: [{buckets: [
-    {bucketId: 'unknown', remaining: {case: 'unlimited', value: 1}},
-  ]}]})), []);
-});
-
-for (const provider of ['antigravity', 'antigravity-ide']) test(`${provider}: legacy IDE fallback omits unknown model quotas`, () => {
-  const app = providerHarness(provider, {host: {ls: {discoverStatus: () => ({status: 'ready', result: {ports: [12345], csrf: 'fixture'}})}},
-    http: req => req.url.endsWith('/GetUserStatus') ? response({userStatus: {cascadeModelConfigData: {clientModelConfigs: [
-      {label: 'Claude'}, {label: 'Gemini Pro', quotaInfo: {remainingFraction: 0.75}},
-    ]}}}) : response({})});
-  const result = app.probe();
-  assert.equal(result.lines.length, 1);
-  assert.equal(result.lines[0].used, 25);
-});
-
-test('Antigravity summary failures fall back to per-model quotas without manufacturing exhaustion', () => {
-  const app = providerHarness('antigravity', {host: {ls: {discoverStatus: () => ({status: 'missing'})},
-    keychain: {readGenericPassword: () => credentials}}, http: req => {
-    if (req.url.endsWith(':loadCodeAssist')) return response({});
-    if (req.url.includes(':retrieveUserQuota')) return response({}, 403);
-    return response({models: {unknown: {displayName: 'Claude'}, known: {displayName: 'Gemini Pro', quotaInfo: {remainingFraction: 0.75}}}});
-  }});
-  const result = app.probe();
-  assert.equal(result.lines.length, 1);
-  assert.equal(result.lines[0].used, 25);
-  assert.equal(app.calls.http.filter(req => req.url.endsWith(':retrieveUserQuotaSummary')).length, 2);
-  assert.ok(!app.calls.http.some(req => req.url.includes('oauth2.googleapis.com')));
 });

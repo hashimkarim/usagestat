@@ -92,7 +92,7 @@ from a synthetic fixture.
 | OpenAI API key | Correct usage with appropriate account permissions over real TLS; denied permissions and offline results remain distinct |
 | Codex local logs and OAuth | Selected canonical profile, direct/encrypted credential method, account identity and supported refresh persistence; see [Codex auth](codex-authentication.md) |
 | Claude local logs and native auth | Selected profile, macOS Keychain consent/deny/locked behavior, supported Windows source and refresh |
-| Cursor and another supported IDE | Correct stable/nightly/custom database and current-user language-server process; ambiguous sessions require selection; live/WAL databases remain unchanged |
+| Cursor and another supported IDE | Correct stable/nightly/custom database; ambiguous sessions require selection; live/WAL databases remain unchanged |
 | Browser-backed provider with manual auth | Provider-supported manual/cURL/OAuth route succeeds, expiration/challenge yields useful guidance, secrets stay out of logs |
 | Chrome/Brave/Chromium automatic import | Exact original-user profile, current browser/schema/encryption format, scoped cookies and prompt/deny handling; see [browser auth](browser-authentication.md) |
 

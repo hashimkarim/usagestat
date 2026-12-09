@@ -21,5 +21,5 @@ pub mod usage_daily;
 pub use cache::UsageCache;
 pub use config::{AppConfig, ProviderConfig, ProviderSource};
 pub use manifest::{LoadedProvider, ProviderIcon, ProviderManifest, ProviderSummary};
-pub use model::{BarChartPoint, MetricLine, Pace, ProgressFormat, UsageSnapshot};
+pub use model::{BarChartPoint, MetricLine, Pace, ProbeTrigger, ProgressFormat, UsageSnapshot};
 pub use normalized::NormalizedMetrics;

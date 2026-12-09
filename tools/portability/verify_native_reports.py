@@ -8,7 +8,7 @@ import re
 TARGETS = {'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu',
            'x86_64-apple-darwin', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc'}
 SECTIONS = {'smoke', 'probe_cancellation', 'daemon_lifecycle', 'diagnostics',
-            'ide_discovery', 'local_usage', 'provider_storage', 'codex_auth',
+            'local_usage', 'provider_storage', 'codex_auth',
             'browser_import', 'bar_contract', 'dev_install'}
 COMMANDS = {'build', 'rust-tests', 'node-tests', 'python-tests', 'provider-inventory'}
 INSTALLER_CHECKS = {'install-twice-unicode-resources-no-implicit-startup',

@@ -20,10 +20,16 @@ impl UsageCache {
             path: path.to_path_buf(),
             source,
         })?;
-        serde_json::from_str(&text).map_err(|source| CacheError::Parse {
+        let mut cache: Self = serde_json::from_str(&text).map_err(|source| CacheError::Parse {
             path: path.to_path_buf(),
             source,
-        })
+        })?;
+        // A retired provider is never probed again; its last snapshot must not
+        // linger beside its replacement's.
+        cache
+            .snapshots
+            .retain(|id, _| crate::config::retired_provider_replacement(id).is_none());
+        Ok(cache)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), CacheError> {

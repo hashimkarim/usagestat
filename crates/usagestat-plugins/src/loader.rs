@@ -19,6 +19,16 @@ pub fn discover_providers(plugin_dirs: &[PathBuf]) -> Vec<LoadedProvider> {
                 continue;
             }
             match load_provider(&path) {
+                // A stale install of a retired provider must not keep running
+                // its removed collection code beside the replacement.
+                Ok(provider)
+                    if usagestat_core::config::retired_provider_replacement(
+                        &provider.manifest.id,
+                    )
+                    .is_some() =>
+                {
+                    log::info!("skipping retired provider plugin {}", path.display())
+                }
                 Ok(provider) => {
                     if seen_ids.insert(provider.manifest.id.clone()) {
                         providers.push(provider);
