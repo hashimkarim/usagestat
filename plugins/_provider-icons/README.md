@@ -13,7 +13,7 @@
 
 ![A selection of provider icons in the library](docs/preview.svg)
 
-**448 marks · 1,153 SVGs.** Monochrome and colour logos, vector wordmarks,
+**449 marks · 1,154 SVGs.** Monochrome and colour logos, vector wordmarks,
 brand variants, and related product marks in one maintained catalogue.
 
 - **Ready to use:** React components and DOM helpers handle size, layout and unique SVG IDs.

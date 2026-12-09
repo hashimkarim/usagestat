@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "packageVersion": "1.2.0",
+  "packageVersion": "1.2.1",
   "icons": {
     "abacus": {
       "name": "Abacus",
@@ -6124,6 +6124,18 @@
           "monochrome": "morph-text.svg"
         }
       }
+    },
+    "morse": {
+      "name": "Morse",
+      "monochrome": "morse.svg",
+      "alternatives": [
+        "morse"
+      ],
+      "searchTerms": [
+        "Morse"
+      ],
+      "upstreamUrl": "https://github.com/steipete/CodexBar/blob/c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb/Sources/CodexBar/Resources/ProviderIcon-morse.svg",
+      "colourTheme": []
     },
     "moxt": {
       "name": "Moxt",

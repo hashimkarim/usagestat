@@ -912,7 +912,9 @@ function providerIcon(id){
   if(!provider?.icon&&!pref.customIcon)return '';
   const family=UsageDashboardSettings.iconChoices(S.iconCatalog,provider?.pluginId||id),source=family.some(icon=>icon.id===pref.iconSource)?pref.iconSource:'',base=source||provider?.pluginId||id,chosen=S.iconCatalog?.aliases?.[base]||base;
   if(style==='color'&&(S.iconCatalog?.icons?.find(i=>i.id===chosen)?.color===false||(!family.length&&provider?.icon?.monochrome&&!provider.icon.colorPath)))style='monochrome';
-  const url=pref.customIcon||`/v1/icons/${encodeURIComponent(id)}?style=${style}${source?'&source='+encodeURIComponent(source):''}`;
+  // Colour artwork may draw parts in currentColor, which an <img> cannot inherit.
+  const ink=style==='color'?'&ink='+iconInk().slice(1):'';
+  const url=pref.customIcon||`/v1/icons/${encodeURIComponent(id)}?style=${style}${source?'&source='+encodeURIComponent(source):''}${ink}`;
   const icon=(extra='')=>style==='monochrome'&&!pref.customIcon?`<span class="provider-icon monochrome ${extra}" style="--icon-url:url('${esc(url)}')" role="img" aria-label="${esc(providerName(id))} logo"></span>`:`<img class="provider-icon ${extra}" alt="" src="${esc(url)}" onerror="this.remove()">`;
   const snap=S.snapshots.find(s=>s.providerId===id),percent=snap&&!snapshotHasError(snap)?primaryPercentOf(snap):null;
   return S.prefs.iconFill==='usage'&&percent!=null?`<span class="provider-icon icon-usage" style="--icon-clip:${100-Math.min(100,displayPct(percent))}%">${icon('icon-back')}${icon('icon-front')}</span>`:icon();
@@ -2413,6 +2415,7 @@ function exportButton(attr){
   return `<button class="cost-tab chart-export" type="button" ${attr} title="Download the chart's data as CSV">CSV</button>`;
 }
 
+function iconInk(){return S.prefs.neutralColor||(document.documentElement?.dataset.theme==='light'?'#29313d':'#e6edf3');}
 function applyAppearance(){
   const root=document.documentElement;
   if(!root)return;
@@ -2420,7 +2423,7 @@ function applyAppearance(){
   root.dataset.theme=S.prefs.theme==='system'?(systemLight?'light':'dark'):S.prefs.theme;
   root.dataset.density=S.prefs.density;
   root.style.setProperty('--blue',S.prefs.customAccent||UsageDashboardSettings.ACCENTS[S.prefs.accent]);
-  root.style.setProperty('--icon-neutral',S.prefs.neutralColor||(root.dataset.theme==='light'?'#29313d':'#e6edf3'));
+  root.style.setProperty('--icon-neutral',iconInk());
   root.style.setProperty('--provider-spacing',S.prefs.providerSpacing+'px');
   root.dataset.metricLayout=S.prefs.metricLayout;
   root.style.colorScheme=root.dataset.theme;
@@ -4553,7 +4556,7 @@ if(typeof document.addEventListener==='function'){
   document.getElementById('tabs').addEventListener('wheel',event=>{if(!S.prefs.scrollToSwitch||!event.target?.closest?.('.tab[data-tab]'))return;event.preventDefault();switchProvider(event.deltaY+event.deltaX>0?1:-1);},{passive:false});
 }
 function switchProvider(direction){const ids=UsageDashboardSettings.order(S.providers,S.prefs,p=>p.id).filter(p=>providerSetting(p.id).visible).map(p=>p.id);if(!ids.length)return;const i=ids.indexOf(S.active);switchTab(ids[(i+direction+ids.length)%ids.length]);}
-if(typeof matchMedia==='function')matchMedia('(prefers-color-scheme: light)').addEventListener?.('change',()=>{if(S.prefs.theme==='system')applyAppearance();});
+if(typeof matchMedia==='function')matchMedia('(prefers-color-scheme: light)').addEventListener?.('change',()=>{if(S.prefs.theme==='system'){applyAppearance();buildTabs();applyTabVisibility();renderActive();}});
 if(typeof window!=='undefined')window.addEventListener('storage',event=>{
   if(event.key!==UsageDashboardSettings.STORAGE_KEY)return;
   try{S.prefs=cleanPreferences(event.newValue?JSON.parse(event.newValue):{});applyAppearance();quotaDisplay.value=S.prefs.quotaDisplay;buildTabs();applyTabVisibility();renderActive();startTick();}catch{}

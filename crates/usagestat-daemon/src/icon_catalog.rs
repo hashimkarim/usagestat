@@ -13,7 +13,7 @@ use std::sync::{Arc, RwLock};
 use usagestat_core::ProviderSummary;
 
 const BUNDLED_MANIFEST: &str = include_str!("../../../plugins/_provider-icons/manifest.json");
-const BUNDLED_VERSION: &str = "1.2.0";
+const BUNDLED_VERSION: &str = "1.2.1";
 /// Provider IDs whose mark has another name, shared with tools/provider-icons.mjs.
 const PROVIDER_ALIASES: &str = include_str!("provider-icon-aliases.json");
 const LATEST_RELEASE: &str =
@@ -493,7 +493,31 @@ pub fn start_updates(shutdown: Arc<std::sync::atomic::AtomicBool>) {
     });
 }
 
+/// Colour artwork can draw parts in `currentColor`, which an `<img>` resolves to
+/// black. `ink=RRGGBB` sets the root `color` so those parts follow the theme.
+fn with_ink(svg: String, ink: Option<&str>) -> String {
+    let Some(ink) = ink.filter(|ink| ink.len() == 6 && ink.bytes().all(|b| b.is_ascii_hexdigit()))
+    else {
+        return svg;
+    };
+    let Some(start) = svg.find("<svg") else {
+        return svg;
+    };
+    let tag_end = svg[start..].find('>').map_or(svg.len(), |end| start + end);
+    if svg[start..tag_end]
+        .split(|c: char| c.is_ascii_whitespace())
+        .any(|attribute| attribute.starts_with("color="))
+    {
+        return svg;
+    }
+    let mut tinted = svg;
+    tinted.insert_str(start + 4, &format!(r##" color="#{ink}""##));
+    tinted
+}
+
 pub fn serve(id: &str, query: &str, providers: &[ProviderSummary]) -> Option<String> {
+    let ink = parameter(query, "ink");
+    let response_svg = |svg: &str| response_svg(&with_ink(svg.to_string(), ink));
     let style = parameter(query, "style");
     let source = parameter(query, "source");
     if style.is_none() && source.is_none() {
@@ -574,6 +598,22 @@ pub fn serve(id: &str, query: &str, providers: &[ProviderSummary]) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ink_sets_the_root_colour_for_current_color_artwork() {
+        let svg = r#"<?xml version="1.0"?><!DOCTYPE svg><svg viewBox="0 0 1 1"><path fill="currentColor"/></svg>"#;
+        assert_eq!(
+            with_ink(svg.into(), Some("e6edf3")),
+            r##"<?xml version="1.0"?><!DOCTYPE svg><svg color="#e6edf3" viewBox="0 0 1 1"><path fill="currentColor"/></svg>"##
+        );
+        // Anything but six hex digits is ignored rather than written into markup.
+        for ink in [None, Some("fff"), Some("e6edf3\"onload=x"), Some("zzzzzz")] {
+            assert_eq!(with_ink(svg.into(), ink), svg);
+        }
+        // An existing root colour is kept, so the attribute is never duplicated.
+        let own = r#"<svg color="red"><path fill="currentColor"/></svg>"#;
+        assert_eq!(with_ink(own.into(), Some("000000")), own);
+    }
 
     fn svg(body: &str) -> Vec<u8> {
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>"#).into_bytes()

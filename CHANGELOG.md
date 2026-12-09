@@ -14,7 +14,8 @@
 - Windsurf, Mistral, Venice, xAI, Grok, Doubao, Kimi, Kiro, Qoder and AWS Bedrock follow their latest APIs: partial data is kept instead of failing, Venice falls back to key rate limits, Kiro lists each bonus grant, Qoder shows a Teams balance, and Bedrock keeps measured $0 days and caches results for 6 hours.
 - New provider: Morse (key limit and additional usage).
 - Price Claude Fable and Mythos 5, 5.1 and 5.2 at Anthropic's published rates.
-- Bundle provider-icons 1.2.0. Lobot, API Store, TrustedRouter and Qwen Cloud have their own marks; Claude Platform, Google Developer, SiliconFlow and Trae CN use the Claude, Google, SiliconCloud and Trae marks with their colour versions; LLM Proxy shows its own chain mark instead of the OpenAI logo. 121 providers now take their icon from the library.
+- Bundle provider-icons 1.2.1. Lobot, API Store, TrustedRouter, Qwen Cloud and Morse have their own marks; Claude Platform, Google Developer, SiliconFlow and Trae CN use the Claude, Google, SiliconCloud and Trae marks with their colour versions; LLM Proxy shows its own chain mark instead of the OpenAI logo. 122 providers now take their icon from the library.
+- Colour icons follow the dashboard theme: parts drawn in the theme's ink (`/v1/icons/…?ink=RRGGBB`) no longer turn black on the dark theme (LongCat, Poe, Qoder, Tripo), and Kimi's K no longer disappears on the light theme.
 
 ## 2.4.2 - 2026-11-24
 
