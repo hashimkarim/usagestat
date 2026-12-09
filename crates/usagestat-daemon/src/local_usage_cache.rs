@@ -227,10 +227,12 @@ impl Cache {
                             file.fingerprint = stamp;
                         }
                         // An unreadable archive keeps the rows it carried over.
+                        // Only single requests are repriced; compacted rows keep
+                        // their earlier price rather than be priced as one request.
                         Err(error) if local_usage::archived_rollout_source(path).is_some() => {
                             log::warn!("could not reread {}: {error}", path.display());
                             for event in &mut file.events {
-                                if needs_reprice(event) {
+                                if event.codex_identity.is_some() && needs_reprice(event) {
                                     super::pricing::apply(event);
                                 }
                             }
@@ -1156,5 +1158,53 @@ mod tests {
         let mut fresh = Cache::default();
         assert!(fresh.refresh(vec![archive], scan).unwrap());
         assert!(fresh.unique_events().is_empty());
+    }
+
+    #[test]
+    fn price_update_reprices_only_requests_kept_from_an_unreadable_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("rollout-a.jsonl.zst");
+        std::fs::write(&archive, b"not zstd").unwrap();
+        let row = |identity: bool| LocalUsageEvent {
+            model: "gpt-5.4-mini".into(),
+            input_tokens: 200_000,
+            cost_usd: 123.0,
+            cost_known: true,
+            codex_identity: identity.then(|| {
+                serde_json::from_value(
+                    serde_json::json!({"response_id":"r","row_key":"[]","mirrors":[]}),
+                )
+                .unwrap()
+            }),
+            ..Default::default()
+        };
+        let mut cache = Cache {
+            version: VERSION,
+            pricing_as_of: "an older catalog".into(),
+            ..Default::default()
+        };
+        cache.files.insert(
+            archive.clone(),
+            CachedFile {
+                fingerprint: fingerprint(&archive).unwrap(),
+                events: vec![row(true), row(false)],
+            },
+        );
+        let scan = |path: &Path| {
+            let mut events = Vec::new();
+            local_usage::scan_codex_file(path, &mut events)?;
+            Ok(events)
+        };
+        assert!(cache.refresh(vec![archive.clone()], scan).unwrap());
+        let costs: Vec<_> = cache.files[&archive]
+            .events
+            .iter()
+            .map(|e| e.cost_usd)
+            .collect();
+        assert_ne!(costs[0], 123.0, "the request is repriced");
+        assert_eq!(
+            costs[1], 123.0,
+            "the compacted row is never priced as one request"
+        );
     }
 }

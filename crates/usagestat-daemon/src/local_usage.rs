@@ -340,27 +340,36 @@ impl LocalSource {
     /// its first path. Codex lists `X.jsonl.zst` only once `X.jsonl` is gone,
     /// so a rollout being archived is not counted twice.
     pub fn files(self, roots: &[PathBuf]) -> Vec<PathBuf> {
-        let mut all = std::collections::BTreeSet::new();
+        // Each walked path with its physical location. Directory links below a
+        // root are not walked, so only the root and file links need resolving.
+        let mut all = BTreeMap::new();
         for root in roots {
-            all.extend(match self {
+            let physical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+            let files = match self {
                 Self::Claude => walk_files(root, &|path| has_extension(path, "jsonl")),
                 Self::Codex => walk_files(root, &|path| {
                     has_extension(path, "jsonl") || archived_rollout_source(path).is_some()
                 }),
                 Self::Gemini => gemini_usage::files(root),
                 Self::Amp => amp_usage::files(root),
-            });
+            };
+            for path in files {
+                let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
+                let physical = match path.strip_prefix(root) {
+                    Ok(relative) if !link => physical_root.join(relative),
+                    _ => std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()),
+                };
+                all.insert(path, physical);
+            }
         }
         let mut seen = HashSet::new();
         all.iter()
-            .filter(|path| {
+            .filter(|(path, _)| {
                 archived_rollout_source(path)
-                    .is_none_or(|plain| self != Self::Codex || !all.contains(&plain))
+                    .is_none_or(|plain| self != Self::Codex || !all.contains_key(&plain))
             })
-            .filter(|path| {
-                seen.insert(std::fs::canonicalize(path).unwrap_or_else(|_| (*path).clone()))
-            })
-            .cloned()
+            .filter(|(_, physical)| seen.insert(*physical))
+            .map(|(path, _)| path.clone())
             .collect()
     }
 
