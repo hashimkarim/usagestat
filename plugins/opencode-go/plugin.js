@@ -2,6 +2,8 @@
   const PROVIDER_ID = "opencode-go";
   const BASE_URL = "https://opencode.ai";
   const SERVER_URL = "https://opencode.ai/_server";
+  const GO_STATUS_URL = "https://opencode.ai/console/api/go/status";
+  const PLAN_CACHE_TTL_MS = 60 * 60 * 1000;
   const WORKSPACES_SERVER_ID =
     "def39973159c7f0483d8793a822b8dbb10d067e12c65455fcb4608459ba0234f";
   const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
@@ -326,9 +328,27 @@
     }
   }
 
-  function loadAuthKey(ctx) {
+  // A Go API key, or a Console login's access token with its organization.
+  function authEntry(entry) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const key = trim(entry.key);
+    if (key) return { token: key, kind: "apiKey", orgId: null };
+    const access = trim(entry.access) || trim(entry.accessToken) || trim(entry.access_token);
+    if (!access) return null;
+    return { token: access, kind: "oauth", orgId: trim(entry.orgId) || trim(entry.org_id) || trim(entry.organizationId) };
+  }
+
+  function loadAuthCredential(ctx) {
     const configured = trim(ctx.provider && ctx.provider.apiKey) || env(ctx, "OPENCODE_GO_API_KEY");
-    if (configured) return configured;
+    if (configured) return { token: configured, kind: "apiKey", orgId: null };
+    const stored = loadStoredCredential(ctx);
+    if (stored) return stored;
+    // The generic OpenCode key is the last resort, after any local sign-in.
+    const envKey = env(ctx, "OPENCODE_API_KEY");
+    return envKey ? { token: envKey, kind: "apiKey", orgId: null } : null;
+  }
+
+  function loadStoredCredential(ctx) {
     const inline = ctx.host.env.get("OPENCODE_AUTH_CONTENT");
     // OpenCode 1 also creates credential tables, but still signs in through
     // auth.json. Only the completed v2 import makes database logout authoritative.
@@ -348,9 +368,10 @@
             if (!rows.length) return null;
             const entry = ctx.util.tryParseJson(rows[0].value);
             if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
-                (entry.key !== undefined && typeof entry.key !== 'string'))
+                (entry.key !== undefined && typeof entry.key !== 'string') ||
+                (entry.access !== undefined && typeof entry.access !== 'string'))
               throw {code:'credential-malformed', message:'OpenCode credential row is malformed.'};
-            return trim(entry.key);
+            return authEntry(entry);
           }
         } catch (error) {
           if (error && error.code) throw error;
@@ -368,10 +389,7 @@
         if (inline) throw {code: "credential-malformed", message: "OPENCODE_AUTH_CONTENT must contain an auth JSON object."};
         throw {code:'credential-malformed',message:'OpenCode auth file is not valid JSON.'};
       }
-      const entry = parsed[PROVIDER_ID] || parsed.opencode;
-      if (!entry || typeof entry !== "object") return null;
-      const key = typeof entry.key === "string" ? entry.key.trim() : "";
-      return key || null;
+      return authEntry(parsed[PROVIDER_ID]) || authEntry(parsed.opencode);
     } catch (e) {
       if (e && e.code) throw e;
       throw {code:'credential-unavailable',message:'OpenCode auth file cannot be read.'};
@@ -618,13 +636,50 @@
     return { plan: "Go", source: "web", lines: parsed.lines };
   }
 
-  function fetchApiResult(ctx, key) {
+  function goProduct(product) {
+    return { go: "Go", "go-plus": "Go Plus", "go-teams": "Go Teams" }[product] || null;
+  }
+
+  // Console logins can name their Go product; API keys cannot. The lookup is
+  // cached for an hour per credential, including failures.
+  function fetchPlan(ctx, credential) {
+    if (credential.kind !== "oauth") return "Go";
+    const dir = ctx.app && typeof ctx.app.pluginDataDir === "string" && ctx.app.pluginDataDir.trim() ? ctx.app.pluginDataDir : null;
+    const hash = ctx.host.crypto && ctx.host.crypto.sha256;
+    const cachePath = dir && typeof hash === "function" ? dir + "/go-plan.json" : null;
+    const identity = cachePath ? hash(credential.token + "|" + (credential.orgId || "")) : null;
+    const now = Date.parse(ctx.nowIso);
+    try {
+      const cached = cachePath && ctx.host.fs.exists(cachePath) ? ctx.util.tryParseJson(ctx.host.fs.readText(cachePath)) : null;
+      if (cached && cached.identity === identity && now >= cached.fetchedAtMs && now - cached.fetchedAtMs < PLAN_CACHE_TTL_MS)
+        return cached.plan || "Go";
+    } catch (_) {}
+    let plan = null;
+    try {
+      const headers = { Authorization: "Bearer " + credential.token, Accept: "application/json" };
+      if (credential.orgId) headers["x-org-id"] = credential.orgId;
+      const resp = ctx.util.request({ method: "GET", url: GO_STATUS_URL, headers, timeoutMs: 5000 });
+      if (resp.status >= 200 && resp.status < 300) {
+        const parsed = ctx.util.tryParseJson(resp.bodyText);
+        plan = goProduct(parsed && parsed.product);
+      }
+    } catch (_) {
+      ctx.host.log.warn("OpenCode Go plan lookup failed");
+    }
+    try {
+      if (cachePath) ctx.host.fs.writeText(cachePath, JSON.stringify({ identity, fetchedAtMs: now, plan }));
+    } catch (_) {}
+    return plan || "Go";
+  }
+
+  function fetchApiResult(ctx, credential) {
+    const headers = { Authorization: "Bearer " + credential.token, Accept: "application/json" };
+    if (credential.orgId) headers["x-opencode-org-id"] = credential.orgId;
     const result = ctx.util.requestJson({
-      method: "GET", url: BASE_URL + "/zen/go/v1/usage",
-      headers: { Authorization: "Bearer " + key, Accept: "application/json" }, timeoutMs: 15000,
+      method: "GET", url: BASE_URL + "/zen/go/v1/usage", headers, timeoutMs: 15000,
     });
     if (result.resp.status === 403 && result.json && result.json.error && result.json.error.type === "EntitlementError")
-      throw "No OpenCode Go subscription on this key.";
+      throw credential.kind === "oauth" ? "No OpenCode Go subscription on this account." : "No OpenCode Go subscription on this key.";
     if (ctx.util.isAuthStatus(result.resp.status)) throw "OpenCode Go key was rejected. Sign into OpenCode Go again.";
     if (result.resp.status < 200 || result.resp.status >= 300) throw "OpenCode Go usage API returned HTTP " + result.resp.status + ".";
     const usage = result.json && result.json.usage;
@@ -647,7 +702,7 @@
       lines.push(ctx.line.progress({ label: spec[1], used: Math.max(0, Math.min(100, percent)), limit: 100,
         format: { kind: "percent" }, resetsAt, periodDurationMs: spec[2] }));
     }
-    return { plan: "Go", source: "api", lines };
+    return { plan: fetchPlan(ctx, credential), source: "api", lines };
   }
 
   function probe(ctx) {
@@ -657,8 +712,8 @@
       if (!cookie) throw "OpenCode Go session cookie is missing.";
       return fetchWebResult(ctx, cookie);
     }
-    const authKey = source === 'local' && !ctx.host.env.get('OPENCODE_AUTH_CONTENT') ? null : loadAuthKey(ctx);
-    if (source === "api" && !authKey) throw "OpenCode Go API key missing. Set OPENCODE_GO_API_KEY.";
+    const authKey = source === 'local' && !ctx.host.env.get('OPENCODE_AUTH_CONTENT') ? null : loadAuthCredential(ctx);
+    if (source === "api" && !authKey) throw "OpenCode Go API key missing. Set OPENCODE_GO_API_KEY or sign into OpenCode.";
     if (authKey && source !== "local") {
       const result = fetchApiResult(ctx, authKey);
       try {

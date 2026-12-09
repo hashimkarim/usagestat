@@ -136,22 +136,88 @@
     var responseID = nonEmpty(user.user_id || user.userID || json.user_id || json.userID);
     if (responseID && responseID !== info.userID) throw "LiteLLM user_id did not match /key/info.";
     var team = findTeam(json.teams, info.teamID);
+    var personalBudgetUSD = numberValue(user.max_budget || user.maxBudget);
+    // A team key without its own user budget is limited by the member's budget
+    // in that team, paired only with spend in that team, never user-wide spend.
+    var member = personalBudgetUSD != null && personalBudgetUSD > 0 ? null : memberBudget(ctx, base, key, info, team);
     return {
       userID: info.userID,
       email: nonEmpty(user.user_email || user.userEmail || user.user_alias || user.userAlias || (user.metadata && user.metadata.preferred_username)),
-      personalSpendUSD: numberValue(user.spend) || 0,
-      personalBudgetUSD: numberValue(user.max_budget || user.maxBudget),
-      personalResetAt: parseDate(user.budget_reset_at || user.budgetResetAt),
-      team: team ? {
-        id: String(team.team_id || team.teamID),
-        alias: nonEmpty(team.team_alias || team.teamAlias),
-        spendUSD: numberValue(team.spend) || 0,
-        budgetUSD: numberValue(team.max_budget || team.maxBudget),
-        resetAt: parseDate(team.budget_reset_at || team.budgetResetAt),
-      } : null,
+      personalSpendUSD: member ? member.spendUSD : numberValue(user.spend) || 0,
+      personalBudgetUSD: member ? member.budgetUSD : personalBudgetUSD,
+      personalResetAt: member ? member.resetAt : parseDate(user.budget_reset_at || user.budgetResetAt),
+      team: team ? teamBudget(team) : null,
       keyName: info.keyName,
       keyExpiresAt: info.expiresAt,
     };
+  }
+
+  function teamBudget(team) {
+    return {
+      id: String(team.team_id || team.teamID),
+      alias: nonEmpty(team.team_alias || team.teamAlias),
+      spendUSD: numberValue(team.spend) || 0,
+      budgetUSD: numberValue(team.max_budget || team.maxBudget),
+      resetAt: parseDate(team.budget_reset_at || team.budgetResetAt),
+    };
+  }
+
+  // The first membership row for this user in the key's team; a row without a
+  // team_id belongs to the team that lists it. Malformed rows yield undefined.
+  function findMember(rows, userID, teamID) {
+    if (!Array.isArray(rows)) return null;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || typeof row !== "object") return undefined;
+      var rowTeam = nonEmpty(row.team_id || row.teamID);
+      if (nonEmpty(row.user_id || row.userID) === userID && (!rowTeam || rowTeam === teamID)) return row;
+    }
+    return null;
+  }
+
+  function budgetTable(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  }
+
+  function positive(value) {
+    var n = numberValue(value);
+    return n != null && n > 0 ? n : null;
+  }
+
+  // Member budget from /user/info's team memberships, completed by /team/info
+  // when the limit or spend is missing: the member's own limit first, then the
+  // team default. A failed /team/info read drops only this budget.
+  function memberBudget(ctx, base, key, info, team) {
+    if (!info.teamID) return null;
+    var row = team ? findMember(team.team_memberships || team.teamMemberships, info.userID, info.teamID) : null;
+    if (row === undefined) return null;
+    var table = budgetTable(row && row.litellm_budget_table);
+    var budget = table ? positive(table.max_budget) : null;
+    var resetAt = table ? parseDate(table.budget_reset_at) : null;
+    var spend = row ? numberValue(row.spend) : null;
+    if (budget == null || spend == null) {
+      var json;
+      try {
+        json = requestJson(ctx, base, "/team/info?team_id=" + encodeURIComponent(info.teamID), key);
+      } catch (_) {
+        ctx.host.log.warn("LiteLLM team member budget unavailable.");
+        return null;
+      }
+      var teamInfo = json.team_info || json.teamInfo || json;
+      var responseID = nonEmpty(teamInfo.team_id || teamInfo.teamID || json.team_id || json.teamID);
+      if (responseID && responseID !== info.teamID) return null;
+      var teamRow = findMember(teamInfo.team_memberships || json.team_memberships, info.userID, info.teamID);
+      if (teamRow === undefined) return null;
+      if (budget == null) {
+        var ownTable = budgetTable(teamRow && teamRow.litellm_budget_table);
+        var chosen = ownTable && positive(ownTable.max_budget) != null ? ownTable : budgetTable(teamInfo.team_member_budget_table);
+        budget = chosen ? positive(chosen.max_budget) : null;
+        resetAt = chosen ? parseDate(chosen.budget_reset_at) : null;
+      }
+      if (spend == null && teamRow) spend = numberValue(teamRow.spend);
+    }
+    if (budget == null || spend == null) return null;
+    return { budgetUSD: budget, spendUSD: spend, resetAt: resetAt };
   }
 
   function teamSnapshot(ctx, base, key, info) {

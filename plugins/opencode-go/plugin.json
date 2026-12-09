@@ -17,7 +17,7 @@
     }
   ],
   "usageDashboardUrl": "https://opencode.ai/auth",
-  "envVars": ["OPENCODE_GO_API_KEY", "OPENCODE_GO_COOKIE", "OPENCODE_GO_WORKSPACE_ID"],
+  "envVars": ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY", "OPENCODE_GO_COOKIE", "OPENCODE_GO_WORKSPACE_ID"],
   "supportedModes": ["api", "local", "web"],
   "autoMode": "api",
   "lines": [

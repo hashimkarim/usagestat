@@ -23,6 +23,8 @@
   const LIVE_USAGE_CACHE_FILE = "live-usage-cache.json"
   const LIVE_USAGE_CACHE_VERSION = 2
   const LIVE_USAGE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+  const FALLBACK_CLAUDE_CODE_VERSION = "2.1.0"
+  const CLAUDE_VERSION_CACHE_MS = 24 * 60 * 60 * 1000
   let rateLimitedUntilMs = 0  // epoch ms; 0 = not rate-limited
   let lastUsageFetchMs = 0    // epoch ms of the most-recent OAuth API attempt
   let cachedUsageData = null  // last successful OAuth API response body (parsed JSON)
@@ -238,16 +240,26 @@
     return cache.usageData
   }
 
-  function getClaudeHomePath(ctx) {
-    return readEnvText(ctx, "CLAUDE_CONFIG_DIR") || DEFAULT_CLAUDE_HOME
-  }
-
   function getClaudeHomeOverride(ctx) {
     return readEnvText(ctx, "CLAUDE_CONFIG_DIR")
   }
 
+  // Claude Code names its credential store from CLAUDE_SECURESTORAGE_CONFIG_DIR
+  // when set (empty selects the default store), else from CLAUDE_CONFIG_DIR.
+  // Returns the literal directory, or null for the default store.
+  function getSecureStorageDir(ctx) {
+    let secure = null
+    try {
+      secure = ctx.host.env.get("CLAUDE_SECURESTORAGE_CONFIG_DIR")
+    } catch {
+      secure = null
+    }
+    if (secure !== null && secure !== undefined) return String(secure) || null
+    return readEnvText(ctx, "CLAUDE_CONFIG_DIR")
+  }
+
   function getClaudeCredentialsPath(ctx) {
-    return getClaudeHomePath(ctx) + "/" + CRED_FILE_NAME
+    return (getSecureStorageDir(ctx) || DEFAULT_CLAUDE_HOME) + "/" + CRED_FILE_NAME
   }
 
   function getOauthConfig(ctx) {
@@ -298,12 +310,11 @@
 
   function computeKeychainHashSuffix(ctx) {
     // Mirrors upstream Claude Code (decompiled from the binary):
-    //   const suffix = !process.env.CLAUDE_CONFIG_DIR
-    //     ? ""
-    //     : "-" + sha256(CLAUDE_CONFIG_DIR.normalize("NFC")).slice(0, 8)
-    // The hash is ONLY appended when CLAUDE_CONFIG_DIR is explicitly set;
-    // when unset, upstream uses the legacy unhashed service name.
-    const explicitConfigDir = readEnvText(ctx, "CLAUDE_CONFIG_DIR")
+    //   const dir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR
+    //   const suffix = !dir ? "" : "-" + sha256(dir.normalize("NFC")).slice(0, 8)
+    // The hash is ONLY appended for an explicit non-empty directory; otherwise
+    // upstream uses the legacy unhashed service name.
+    const explicitConfigDir = getSecureStorageDir(ctx)
     if (!explicitConfigDir) return null
     const sha256Hex = ctx.host && ctx.host.crypto && ctx.host.crypto.sha256Hex
     if (typeof sha256Hex !== "function") return null
@@ -319,7 +330,7 @@
 
   function getClaudeKeychainServiceCandidates(ctx) {
     const base = buildClaudeBaseKeychainService(ctx)
-    if (!readEnvText(ctx, "CLAUDE_CONFIG_DIR")) return [base]
+    if (!getSecureStorageDir(ctx)) return [base]
     const hash = computeKeychainHashSuffix(ctx)
     if (!hash) throw {code: "failed", message: "The host cannot resolve this Claude profile's credential service."}
     return [base + "-" + hash]
@@ -595,18 +606,77 @@
     }
   }
 
+  function semverParts(text) {
+    const match = typeof text === "string" && /^(\d+)\.(\d+)\.(\d+)$/.exec(text.trim())
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
+  }
+
+  function newestVersion(names) {
+    let best = null
+    for (const name of names || []) {
+      const parts = semverParts(name)
+      const newer = parts && (!best || parts[0] - best[0] || parts[1] - best[1] || parts[2] - best[2]) > 0
+      if (newer) best = parts
+    }
+    return best ? best.join(".") : null
+  }
+
+  // The installed Claude Code version from its install layout, without
+  // launching it: the native installer's .../claude/versions/X.Y.Z, Homebrew's
+  // .../claude-code/<version>/claude, or an npm package.json.
+  function installedClaudeVersion(ctx) {
+    const fs = ctx.host.fs
+    const home = fs.homeDir
+    const list = (dir) => {
+      try { return fs.listDir(dir) || [] } catch { return [] }
+    }
+    for (const dir of [home + "/.local/share/claude/versions", "/opt/homebrew/Caskroom/claude-code", "/usr/local/Caskroom/claude-code"]) {
+      const version = newestVersion(list(dir))
+      if (version) return version
+    }
+    const packages = [home + "/.claude/local/node_modules", home + "/.npm-global/lib/node_modules", "/opt/homebrew/lib/node_modules",
+      "/usr/local/lib/node_modules", "/usr/lib/node_modules"]
+    for (const root of packages) {
+      const path = root + "/@anthropic-ai/claude-code/package.json"
+      try {
+        if (!fs.exists(path)) continue
+        const pkg = ctx.util.tryParseJson(fs.readText(path))
+        const name = pkg && typeof pkg.name === "string" ? pkg.name : ""
+        if ((name === "@anthropic-ai/claude-code" || name.startsWith("@anthropic-ai/claude-code-")) && semverParts(pkg.version)) {
+          return pkg.version.trim()
+        }
+      } catch { /* Try the next install root. */ }
+    }
+    return null
+  }
+
+  // Claude Code version for the OAuth user agent. Running `claude --version`
+  // is the last resort; its result (including failure) is returned as a cache
+  // update, saved for a day once the usage response proves valid.
+  function claudeCodeVersion(ctx, cache, nowMs) {
+    const installed = installedClaudeVersion(ctx)
+    if (installed) return {version: installed, cacheUpdate: null}
+    const checkedAt = Number(cache && cache.claudeVersionCheckedAtMs)
+    if (Number.isFinite(checkedAt) && checkedAt > 0 && nowMs >= checkedAt && nowMs - checkedAt < CLAUDE_VERSION_CACHE_MS) {
+      return {version: semverParts(cache.claudeVersion) ? cache.claudeVersion : FALLBACK_CLAUDE_CODE_VERSION, cacheUpdate: null}
+    }
+    let version = null
+    try {
+      const result = ctx.host.command.run({program: "claude", args: ["--version"], timeoutMs: 3000})
+      const match = result.status === 0 && /^\s*(\d+\.\d+\.\d+)(?:\s|$)/.exec(result.stdout || "")
+      if (match) version = match[1]
+    } catch (_) { /* The OAuth source also works without a local CLI. */ }
+    return {version: version || FALLBACK_CLAUDE_CODE_VERSION,
+      cacheUpdate: {claudeVersion: version, claudeVersionCheckedAtMs: nowMs}}
+  }
+
   function fetchUsage(ctx, accessToken) {
     const oauthConfig = getOauthConfig(ctx)
     const cache = readLiveUsageCache(ctx)
     const now = Date.parse(ctx.nowIso)
     const checkedAt = Number(cache && cache.resetGrantsCheckedAtMs)
     const checkGrants = !Number.isFinite(checkedAt) || checkedAt <= 0 || now < checkedAt || now - checkedAt >= RESET_GRANTS_CHECK_INTERVAL_MS
-    let version = "2.1.0"
-    try {
-      const result = ctx.host.command.run({program: "claude", args: ["--version"], timeoutMs: 3000})
-      const match = result.status === 0 && /^\s*(\d+\.\d+\.\d+)(?:\s|$)/.exec(result.stdout || "")
-      if (match) version = match[1]
-    } catch (_) { /* The OAuth source also works without a local CLI. */ }
+    const userAgent = claudeCodeVersion(ctx, cache, now)
     const response = ctx.util.request({
       method: "GET",
       url: oauthConfig.usageUrl + (checkGrants ? "?cedar_ember=1&skip_spend=1" : ""),
@@ -615,7 +685,7 @@
         Accept: "application/json",
         "Content-Type": "application/json",
         "anthropic-beta": "oauth-2025-04-20",
-        "User-Agent": "claude-code/" + version,
+        "User-Agent": "claude-code/" + userAgent.version,
       },
       timeoutMs: 10000,
     })
@@ -625,6 +695,7 @@
         const validLines=[]
         addUsageWindowLines(ctx,data,validLines)
         if (!validLines.length) return response
+        if (userAgent.cacheUpdate) writeLiveUsageCache(ctx, userAgent.cacheUpdate)
         if (checkGrants || data.cedar_ember) {
           writeLiveUsageCache(ctx, {resetGrantsCheckedAtMs:now,resetGrantsBlock: data.cedar_ember || null})
         } else if (cache && cache.resetGrantsBlock) {
@@ -1356,7 +1427,7 @@
     }
 
     ctx.host.log.info("web mode: usage fetched for org " + orgId)
-    return { usageData: usageData, accountInfo: accountInfo }
+    return { usageData: usageData, accountInfo: accountInfo, orgId: orgId }
   }
 
   function loadWebUsageData(ctx, sessionKey, nowMs) {
@@ -1391,9 +1462,8 @@
     }
     cachedWebUsageData = result.usageData
     let plan = null
-    if (result.accountInfo && result.accountInfo.rate_limit_tier) {
-      plan = webTierToPlanLabel(result.accountInfo.rate_limit_tier)
-    }
+    const tier = webPlanTier(result.accountInfo, result.orgId)
+    if (tier) plan = webTierToPlanLabel(tier)
     writeLiveUsageCache(ctx, {
       usageData: result.usageData,
       usageSource: "web",
@@ -1402,6 +1472,21 @@
       webRetryAtMs: 0, webError: null, webPlan: plan,
     })
     return { data: result.usageData, plan: plan }
+  }
+
+  // The plan belongs to the organization whose usage was read: its membership's
+  // tier (else the first membership's), with the account-level tier last.
+  function webPlanTier(account, orgId) {
+    if (!account || typeof account !== "object") return null
+    const memberships = Array.isArray(account.memberships) ? account.memberships : []
+    const orgOf = (membership) => membership && typeof membership === "object" &&
+      membership.organization && typeof membership.organization === "object" ? membership.organization : null
+    const chosen = memberships.find((membership) => {
+      const org = orgOf(membership)
+      return org && typeof org.uuid === "string" && org.uuid.trim() === String(orgId || "").trim()
+    }) || memberships[0]
+    const org = orgOf(chosen)
+    return cleanText(org && org.rate_limit_tier) || cleanText(account.rate_limit_tier)
   }
 
   function webTierToPlanLabel(tier) {
@@ -1471,7 +1556,39 @@
     return entry ? { utilization: entry.percent, resets_at: entry.resets_at } : fallback
   }
 
-  function addUsageWindowLines(ctx, data, lines) {
+  // How this week's usage splits across Claude products. Any malformed row,
+  // repeated key, or shares that do not compose the week (whole-number shares
+  // may round up to 2 points from 100) drop the whole breakdown. Returns the
+  // nonzero products, largest first, keeping response order for ties.
+  function weeklyProductBreakdown(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.rows)) return null
+    const seen = {}
+    const products = []
+    let sum = 0
+    for (const row of raw.rows) {
+      if (!row || typeof row !== "object") return null
+      const key = typeof row.key === "string" ? row.key.trim() : ""
+      const percent = row.percent
+      if (!key || typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) return null
+      if (row.display_name != null && typeof row.display_name !== "string") return null
+      if (Object.prototype.hasOwnProperty.call(seen, key)) return null
+      seen[key] = true
+      sum += percent
+      const name = typeof row.display_name === "string" && row.display_name.trim() ? row.display_name.trim() : key
+      products.push({ key, name, percent })
+    }
+    if (Math.abs(sum - 100) > 2) return null
+    return products.filter((product) => product.percent > 0)
+      .map((product, index) => ({ product, index }))
+      .sort((a, b) => b.product.percent - a.product.percent || a.index - b.index)
+      .map((entry) => entry.product)
+  }
+
+  function formatSharePercent(value) {
+    return (Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, "")) + "%"
+  }
+
+  function addUsageWindowLines(ctx, data, lines, plan) {
     const settings = ctx.provider && ctx.provider.settings || {}
     const fiveHour = currentUsageWindow(data, "session", data.five_hour)
     if (fiveHour && Number.isFinite(fiveHour.utilization)) {
@@ -1495,6 +1612,14 @@
         resetsAt: ctx.util.toIso(sevenDay.resets_at),
         periodDurationMs: 7 * 24 * 60 * 60 * 1000,
       }))
+      const products = weeklyProductBreakdown(data.seven_day_breakdown)
+      if (products && products.length) {
+        // Shares of this week's usage, not separate quotas.
+        lines.push(ctx.line.text({ label: "Usage breakdown", value: "Share of weekly usage" }))
+        for (const product of products) {
+          lines.push(ctx.line.text({ label: product.name, value: formatSharePercent(product.percent) }))
+        }
+      }
     }
 
     const sevenDaySonnet = data.seven_day_sonnet
@@ -1600,6 +1725,9 @@
         data.extra_usage.billingCycleEnd
       ) || nextMonthResetIso(ctx.nowIso)
       const resetText = formatMonthDay(resetIso)
+      // Enterprise extra usage is the organization's spend, not an add-on.
+      const label = typeof plan === "string" && /^(Claude )?Enterprise\b/.test(plan) ? "Spend" : "Extra usage spent"
+      const uncapped = data.extra_usage.monthly_limit === null
 
       if (typeof used === "number" && typeof limit === "number" && limit > 0) {
         const pct = Math.round((used / limit) * 100)
@@ -1607,11 +1735,13 @@
         value += " (" + pct + "% used"
         if (resetText) value += ", resets " + resetText
         value += ")"
-        lines.push(ctx.line.text({ label: "Extra usage spent", value: value }))
-      } else if (typeof used === "number" && used > 0) {
-        let value = formatMoneyAmount(used, currency)
+        lines.push(ctx.line.text({ label: label, value: value }))
+      } else if (typeof used === "number" && (used > 0 || uncapped)) {
+        // An enabled extra usage without a monthly limit is uncapped, so this
+        // month's spend is the whole reading, including $0.
+        let value = formatMoneyAmount(used, currency) + (uncapped ? " this month" : "")
         if (resetText) value += " (resets " + resetText + ")"
-        lines.push(ctx.line.text({ label: "Extra usage spent", value: value }))
+        lines.push(ctx.line.text({ label: label, value: value }))
       }
     }
   }
@@ -1621,8 +1751,11 @@
     const basePlan = ctx.fmt.planLabel(creds.oauth.subscriptionType)
     if (!basePlan) return null
 
-    let tierSuffix = ""
     const rlt = String(creds.oauth.rateLimitTier || "")
+    // Max at the 20x tier is sold as Ultra; plain Max needs no 5x suffix.
+    if (basePlan === "Ultra" || basePlan === "Max" && /ultra|20x/i.test(rlt)) return "Ultra"
+    if (basePlan === "Max") return basePlan
+    let tierSuffix = ""
     const tierMatch = rlt.match(/(\d+)x/)
     if (tierMatch) {
       tierSuffix = " " + tierMatch[1] + "x"
@@ -1905,7 +2038,7 @@
 
     // ── Render usage windows ─────────────────────────────────────────────────
     if (data) {
-      addUsageWindowLines(ctx, data, lines)
+      addUsageWindowLines(ctx, data, lines, plan)
     }
 
     // ── Token and cost history ───────────────────────────────────────────────

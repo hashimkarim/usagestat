@@ -93,13 +93,13 @@ test('ClinePass reuses the selected browser sign-in file read-only', () => {
 test('Claude refreshes plan from the live profile once per credential across restarts', () => {
   const first = load('claude', {credentials, request: req => req.url.endsWith('/profile')
     ? response({organization: {organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x'}}) : response(quota)});
-  assert.equal(first.probe().plan, 'Max 20x');
+  assert.equal(first.probe().plan, 'Ultra');
   assert.ok(first.requests[0].url.endsWith('?cedar_ember=1&skip_spend=1'));
   const second = load('claude', {credentials, now: '2026-09-05T12:06:00Z', files: Object.fromEntries(first.files), request: req => {
     assert.ok(!req.url.endsWith('/profile'));
     return response(quota);
   }});
-  assert.equal(second.probe().plan, 'Max 20x');
+  assert.equal(second.probe().plan, 'Ultra');
   assert.equal(second.requests.length, 1);
 });
 

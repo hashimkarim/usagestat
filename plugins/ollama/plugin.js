@@ -3,6 +3,8 @@
   var TAGS_URL = "https://ollama.com/api/tags";
   var VALIDATION_URL = "https://ollama.com/api/web_search";
   var BALANCE_URL = "https://ollama.com/api/balance";
+  var ACCOUNT_ME_URL = "https://ollama.com/api/me";
+  var USAGE_HISTORY_URL = "https://ollama.com/api/usage?range=30d&group_by=model";
   var SESSION_COOKIE = "__Secure-session";
   var SESSION_MS = 5 * 60 * 60 * 1000;
   var WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -90,13 +92,124 @@
     return parsed;
   }
 
+  // Optional: the account plan from POST /api/me. Failures keep the fallback plan.
+  function fetchAccountPlan(ctx, apiKey) {
+    try {
+      var resp = ctx.host.http.request({method:'POST',url:ACCOUNT_ME_URL,
+        headers:{Authorization:'Bearer '+apiKey,Accept:'application/json'},timeoutMs:5000});
+      if (resp.status !== 200) return null;
+      var data = parseJson(ctx, resp.bodyText);
+      var plan = data && typeof data === 'object' ? clean(data.Plan) || clean(data.plan) || clean(data.tier) : null;
+      return plan ? ctx.fmt.planLabel(plan) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function compactTokens(n) {
+    if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+    return String(n);
+  }
+
+  function usageTotals(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var count = function(value) { return value == null ? 0 : Number.isSafeInteger(value) && value >= 0 ? value : null; };
+    var requests = count(obj.request_count), input = count(obj.input_tokens), output = count(obj.output_tokens);
+    var cost = obj.usage_usd == null ? 0 : typeof obj.usage_usd === 'number' && Number.isFinite(obj.usage_usd) && obj.usage_usd >= 0 ? obj.usage_usd : null;
+    if (requests === null || input === null || output === null || cost === null) return null;
+    return {requests:requests,tokens:input+output,costUsd:cost};
+  }
+
+  function addModels(into, models) {
+    for (var name in models) {
+      var prior = into[name] || (into[name] = {tokens:0,costUsd:0});
+      prior.tokens += models[name].tokens;
+      prior.costUsd += models[name].costUsd;
+    }
+  }
+
+  // Top models by tokens, as text: plugin lines carry no structured breakdown.
+  function modelSplit(models) {
+    if (!models) return null;
+    var total = 0, rows = [];
+    for (var name in models) if (models[name].tokens > 0) { total += models[name].tokens; rows.push([name, models[name].tokens]); }
+    if (!total) return null;
+    rows.sort(function(a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : 1); });
+    var shown = rows.slice(0, 3).map(function(row) { return row[0] + ' ' + Math.round(row[1] / total * 100) + '%'; });
+    if (rows.length > 3) shown.push('+' + (rows.length - 3) + ' more');
+    return shown.join(' · ');
+  }
+
+  // Daily cloud usage for the last 30 UTC days. Any malformed bucket drops the
+  // whole history rather than showing a partial total.
+  function usageHistoryLines(ctx, apiKey) {
+    var resp;
+    try {
+      resp = ctx.host.http.request({method:'GET',url:USAGE_HISTORY_URL,
+        headers:{Authorization:'Bearer '+apiKey,Accept:'application/json'},timeoutMs:10000});
+    } catch (_) {
+      return [];
+    }
+    if (resp.status !== 200) return [];
+    var data = parseJson(ctx, resp.bodyText);
+    if (!data || data.granularity !== 'day' || !Array.isArray(data.buckets)) return [];
+    var DAY = 24 * 60 * 60 * 1000, now = Date.parse(ctx.nowIso), day = new Date(now);
+    var today = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate());
+    var byDay = {};
+    for (var i = 0; i < data.buckets.length; i++) {
+      var bucket = data.buckets[i];
+      if (!bucket || typeof bucket !== 'object') return [];
+      var from = Date.parse(bucket.from), until = Date.parse(bucket.until);
+      if (!Number.isFinite(from) || !Number.isFinite(until) || from % DAY !== 0 || until <= from || until > from + DAY || byDay[from]) return [];
+      var totals = usageTotals(bucket);
+      if (!totals) return [];
+      var models = null;
+      if (bucket.groups !== undefined) {
+        if (!Array.isArray(bucket.groups)) return [];
+        models = {};
+        for (var j = 0; j < bucket.groups.length; j++) {
+          var group = bucket.groups[j], name = group && clean(group.model), groupTotals = usageTotals(group);
+          if (!name || !groupTotals || Object.prototype.hasOwnProperty.call(models, name)) return [];
+          models[name] = groupTotals;
+        }
+        // A remainder means the groups do not cover the whole day.
+        if (bucket.remainder != null) models = null;
+      }
+      byDay[from] = {totals:totals,models:models};
+    }
+    var line = function(label, entry, subtitle) {
+      var split = modelSplit(entry.models);
+      return ctx.line.text({label:label,value:'$'+entry.totals.costUsd.toFixed(2)+' · '+compactTokens(entry.totals.tokens)+' tokens',
+        subtitle:[subtitle, split].filter(Boolean).join(' · ') || undefined});
+    };
+    var lines = [];
+    if (byDay[today]) lines.push(line('Today', byDay[today]));
+    if (byDay[today - DAY]) lines.push(line('Yesterday', byDay[today - DAY]));
+    var sum = {totals:{requests:0,tokens:0,costUsd:0},models:{}}, days = 0;
+    for (var d = today - 29 * DAY; d <= today; d += DAY) {
+      if (!byDay[d]) continue;
+      days++;
+      sum.totals.requests += byDay[d].totals.requests;
+      sum.totals.tokens += byDay[d].totals.tokens;
+      sum.totals.costUsd += byDay[d].totals.costUsd;
+      if (byDay[d].models && sum.models) addModels(sum.models, byDay[d].models); else sum.models = null;
+    }
+    if (days) lines.push(line('Last 30 Days', sum, sum.totals.requests + ' requests'));
+    return lines;
+  }
+
   function probeApi(ctx, apiKey) {
     var balanceResponse = request(ctx, {method:'GET',url:BALANCE_URL,
       headers:{Authorization:'Bearer '+apiKey,Accept:'application/json'},timeoutMs:15000});
     if (balanceResponse.status !== 404) {
       if (balanceResponse.status === 401 || balanceResponse.status === 403) throw "Ollama API key is invalid or revoked.";
       if (balanceResponse.status !== 200) throw "Ollama balance API returned HTTP " + balanceResponse.status + ".";
-      return balanceResult(ctx, parseJson(ctx,balanceResponse.bodyText));
+      var result = balanceResult(ctx, parseJson(ctx,balanceResponse.bodyText));
+      if (result.plan === 'API key') result.plan = fetchAccountPlan(ctx, apiKey) || result.plan;
+      result.lines = result.lines.concat(usageHistoryLines(ctx, apiKey));
+      return result;
     }
     var validation = request(ctx, {
       method: "POST",
@@ -141,7 +254,7 @@
     return {
       displayName: "Ollama",
       source: "api",
-      plan: "API key",
+      plan: fetchAccountPlan(ctx, apiKey) || "API key",
       lines: [
         ctx.line.text({
           label: "Cloud Models",
@@ -152,7 +265,7 @@
           text: "API key valid; quota unavailable",
           color: "#22c55e",
         }),
-      ],
+      ].concat(usageHistoryLines(ctx, apiKey)),
     };
   }
 

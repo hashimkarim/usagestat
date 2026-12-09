@@ -11,6 +11,8 @@
     BASE_URL + "/aiserver.v1.DashboardService/GetUsageLimitStatusAndActiveGrants"
   const REST_USAGE_URL = "https://cursor.com/api/usage"
   const STRIPE_URL = "https://cursor.com/api/auth/stripe"
+  const COMPLAT_CREDIT_BALANCE_URL = BASE_URL + "/aiserver.v1.DashboardService/GetComplatCreditBalance"
+  const USAGE_STATUS_URL = "https://cursor.com/api/dashboard/v2/usage-status?scope=user"
   const CLIENT_ID = "KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB"
   /** Must match `buildDevMockProviderCredentials` when `VITE_PROVIDER_ACCOUNT_DEV_MOCK` is enabled. */
   const CROSSUSAGE_DEV_MOCK_ACCESS = "crossusage-dev-mock-access-token"
@@ -679,6 +681,7 @@
    */
   function buildPlanAndLinesFromConnectStyleUsage(ctx, usage, planName, options) {
     options = options || {}
+    const unified = options.unified || null
     const creditGrants = options.creditGrants
     const stripeBalanceCents = options.stripeBalanceCents || 0
 
@@ -720,7 +723,9 @@
       !isNaN(grantUsedCents)
     const combinedTotalCents = (hasValidGrantData ? grantTotalCents : 0) + stripeBalanceCents
 
-    if (combinedTotalCents > 0) {
+    if (unified) {
+      appendUnifiedCredits(ctx, unified.creditBalance, lines)
+    } else if (combinedTotalCents > 0) {
       lines.push(ctx.line.progress({
         label: "Credits",
         used: ctx.fmt.dollars(hasValidGrantData ? grantUsedCents : 0),
@@ -812,11 +817,39 @@
       }))
     }
 
-    if (su) {
-      const limit = su.individualLimit ?? su.pooledLimit ?? 0
-      const remaining = su.individualRemaining ?? su.pooledRemaining ?? 0
+    if (unified) {
+      appendUnifiedOnDemand(ctx, unified.usageStatus, lines)
+    } else if (su) {
+      const individualLimit = readFiniteNumber(su.individualLimit)
+      const pooledLimit = readFiniteNumber(su.pooledLimit)
+      const reported = function (fields) {
+        var values = []
+        for (var i = 0; i < fields.length; i++) {
+          var value = readFiniteNumber(su[fields[i]])
+          if (Number.isFinite(value)) values.push(value)
+        }
+        return values
+      }
+      let limit = 0
+      let spentFields = ["individualUsed", "pooledUsed", "totalSpend"]
+      let fallbackFields = []
+      let remainingField = null
+      if (individualLimit > 0) {
+        const pooledUsed = readFiniteNumber(su.pooledUsed)
+        limit = individualLimit
+        spentFields = ["individualUsed"]
+        // totalSpend includes team spend, so it only stands in for a solo account.
+        if (!isTeamAccount && !(pooledUsed > 0)) fallbackFields = ["totalSpend"]
+        remainingField = "individualRemaining"
+      } else if (pooledLimit > 0) {
+        limit = pooledLimit
+        spentFields = ["pooledUsed"]
+        remainingField = "pooledRemaining"
+      }
       if (limit > 0) {
-        const used = limit - remaining
+        const remaining = remainingField ? readFiniteNumber(su[remainingField]) : NaN
+        const used = onDemandSpendCents(reported(spentFields), limit,
+          Number.isFinite(remaining) ? remaining : null, reported(fallbackFields))
         lines.push(ctx.line.progress({
           label: "On-demand",
           used: ctx.fmt.dollars(used),
@@ -827,6 +860,93 @@
     }
 
     return { plan: plan, lines: lines }
+  }
+
+  // Reported spend wins over limit minus remaining, which drifts when the
+  // limit changes mid-cycle.
+  function onDemandSpendCents(reported, limit, remaining, fallbackReported) {
+    for (var i = 0; i < reported.length; i++) {
+      if (reported[i] > 0) return reported[i]
+    }
+    if (remaining !== null) return Math.max(0, limit - remaining)
+    for (var j = 0; j < fallbackReported.length; j++) {
+      if (fallbackReported[j] > 0) return fallbackReported[j]
+    }
+    return reported.length > 0 ? reported[0] : 0
+  }
+
+  // Merged (unified billing) accounts report remaining credits in dollars-as-cents.
+  function appendUnifiedCredits(ctx, balance, lines) {
+    if (!balance || typeof balance !== "object") return
+    var remaining = readFiniteNumber(balance.usdRemainingCents)
+    if (!Number.isFinite(remaining)) return
+    lines.push(ctx.line.text({
+      label: "Credits",
+      value: "$" + (Math.max(0, remaining) / 100).toFixed(2) + " left",
+    }))
+  }
+
+  function appendUnifiedOnDemand(ctx, status, lines) {
+    if (!status || typeof status !== "object") return
+    if (typeof status.availability === "string" && status.availability !== "available") return
+    var monthly = status.monthlyUsage
+    if (!monthly || typeof monthly !== "object" || monthly.additionalUsageOff === true) return
+    var limitCents = readFiniteNumber(monthly.limitCents)
+    if (limitCents === 0) return
+    var usedCents = readFiniteNumber(monthly.usedCents)
+    var used = Number.isFinite(usedCents) ? Math.max(0, usedCents) / 100 : 0
+    if (!Number.isFinite(limitCents) || limitCents < 0) {
+      lines.push(ctx.line.text({ label: "On-demand", value: "$" + used.toFixed(2) }))
+      return
+    }
+    var resetsAt = ctx.util.toIso(monthly.resetsAt)
+    var startsAt = ctx.util.toIso(monthly.periodStart)
+    var opts = {
+      label: "On-demand",
+      used: ctx.fmt.dollars(used),
+      limit: ctx.fmt.dollars(limitCents / 100),
+      format: { kind: "dollars" },
+    }
+    if (resetsAt) opts.resetsAt = resetsAt
+    if (resetsAt && startsAt && Date.parse(resetsAt) > Date.parse(startsAt)) {
+      opts.periodDurationMs = Date.parse(resetsAt) - Date.parse(startsAt)
+    }
+    lines.push(ctx.line.progress(opts))
+  }
+
+  function fetchUnifiedBilling(ctx, accessToken) {
+    var balance = null
+    try {
+      var resp = connectPost(ctx, COMPLAT_CREDIT_BALANCE_URL, accessToken)
+      if (resp.status >= 200 && resp.status < 300) balance = ctx.util.tryParseJson(resp.bodyText)
+      else ctx.host.log.warn("complat credit balance returned status=" + resp.status)
+    } catch (e) {
+      ctx.host.log.warn("complat credit balance fetch failed: " + String(e))
+    }
+    var status = null
+    var session = buildSessionToken(ctx, accessToken)
+    if (session) {
+      try {
+        var statusResp = ctx.util.request({
+          method: "GET",
+          url: USAGE_STATUS_URL,
+          headers: {
+            Authorization: "Bearer " + accessToken,
+            Cookie: "WorkosCursorSessionToken=" + session.sessionToken,
+            Accept: "application/json",
+            Origin: "https://cursor.com",
+            Referer: "https://cursor.com/dashboard",
+            "User-Agent": CURSOR_WEB_USER_AGENT,
+          },
+          timeoutMs: 10000,
+        })
+        if (statusResp.status >= 200 && statusResp.status < 300) status = ctx.util.tryParseJson(statusResp.bodyText)
+        else ctx.host.log.warn("usage-status returned status=" + statusResp.status)
+      } catch (e) {
+        ctx.host.log.warn("usage-status fetch failed: " + String(e))
+      }
+    }
+    return { creditBalance: balance, usageStatus: status }
   }
 
   function finalizePlanResult(ctx, planName, lines) {
@@ -1371,10 +1491,12 @@
     // Fetch plan info early (needed for request-based fallback detection)
     let planName = ""
     let planInfoUnavailable = false
+    let isMerged = false
     try {
       const planResp = connectPost(ctx, PLAN_URL, accessToken)
       if (planResp.status >= 200 && planResp.status < 300) {
         const plan = ctx.util.tryParseJson(planResp.bodyText)
+        isMerged = !!(plan && plan.isMerged === true)
         if (plan && plan.planInfo && plan.planInfo.planName) {
           planName = plan.planInfo.planName
         }
@@ -1437,6 +1559,15 @@
     // Team plans may omit `enabled` even with valid plan usage data.
     if (usage.enabled === false || !usage.planUsage) {
       throw "No active Cursor subscription."
+    }
+
+    // Merged (unified billing) accounts keep credits and on-demand spend in
+    // separate services; the legacy grant and spend-limit fields do not apply.
+    if (isMerged) {
+      const unifiedResult = buildPlanAndLinesFromConnectStyleUsage(ctx, usage, planName, {
+        unified: fetchUnifiedBilling(ctx, accessToken),
+      })
+      if (unifiedResult) return unifiedResult
     }
 
     let creditGrants = null
