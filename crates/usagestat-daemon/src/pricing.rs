@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn catalogs_are_validated_whole_and_layers_only_add_or_replace() {
-        let file = |models: &str| format!(r#"{{"schema":1,"asOf":"2026-12-01","models":[{models}]}}"#);
+        let file = |models: &str| format!(r#"{{"schema":1,"asOf":"2099-12-01","models":[{models}]}}"#);
         let astra = r#"{"ids":["gpt-9-test"],"input":8,"output":40,"cacheWrite":10,"cacheRead":0.4,
             "above":{"tokens":272000,"input":16,"output":60,"cacheWrite":20,"cacheRead":0.8}}"#;
         let downloaded = parse(&file(astra)).unwrap();
@@ -835,7 +835,7 @@ mod tests {
             file(r#"{"ids":["x"],"input":1e9,"output":1,"cacheWrite":1,"cacheRead":1}"#),
             file(r#"{"ids":[],"input":1,"output":1,"cacheWrite":1,"cacheRead":1}"#),
             file(&format!("{astra},{astra}")),
-            r#"{"schema":2,"asOf":"2026-12-01","models":[]}"#.to_string(),
+            r#"{"schema":2,"asOf":"2099-12-01","models":[]}"#.to_string(),
             r#"{"schema":1,"asOf":"soon","models":[]}"#.to_string(),
             "x".repeat(MAX_CATALOG_BYTES + 1),
         ] {
@@ -849,7 +849,7 @@ mod tests {
         // Nothing bundled disappears, and the version follows the rates.
         assert!(base.models.keys().all(|id| after.rates(id, today()).is_some()));
         assert_ne!(before.version, after.version);
-        assert!(after.version.starts_with("2026-12-01+"));
+        assert!(after.version.starts_with("2099-12-01+"));
         assert_eq!(before.version, Catalog::merge(&[("bundled", &base)]).version);
 
         // A price change is a new dated period: earlier usage keeps its rate.
@@ -867,7 +867,7 @@ mod tests {
         assert!(parse(&file(&format!("{astra},{}", astra.replace("8,", "9,")))).is_err(), "same start twice");
 
         // An outdated download is ignored; a local override wins over both.
-        let stale = parse(&file(astra).replace("2026-12-01", "2026-01-01")).unwrap();
+        let stale = parse(&file(astra).replace("2099-12-01", "2026-01-01")).unwrap();
         assert!(combine(&base, Some(&stale), None).rates("gpt-9-test", today()).is_none());
         let local = parse(&file(&astra.replace(r#""input":8,"#, r#""input":9,"#))).unwrap();
         let layered = combine(&base, Some(&downloaded), Some(&local));
@@ -1105,5 +1105,23 @@ mod tests {
             + c.cache_write_cost_usd.unwrap()
             + c.output_cost_usd.unwrap();
         assert!((sum - total.cost_usd).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fable_and_mythos_use_anthropics_published_rates() {
+        let catalog = Catalog::merge(&[("bundled", &bundled())]);
+        // platform.claude.com/docs/en/about-claude/pricing (5.1 and 5.2 cache hits are 0.025x).
+        for (ids, expected) in [
+            (["claude-fable-5-2", "claude-mythos-5-2"], (8.0, 40.0, 10.0, 0.2)),
+            (["claude-fable-5-1", "claude-mythos-5-1"], (10.0, 50.0, 12.5, 0.25)),
+            (["claude-fable-5", "claude-mythos-5"], (10.0, 50.0, 12.5, 1.0)),
+        ] {
+            for id in ids {
+                for model in [id.to_string(), format!("{id}-20261201")] {
+                    let r = catalog.rates(&model, today()).unwrap_or_else(|| panic!("{model}"));
+                    assert_eq!((r.input, r.output, r.cache_write, r.cache_read), expected, "{model}");
+                }
+            }
+        }
     }
 }
