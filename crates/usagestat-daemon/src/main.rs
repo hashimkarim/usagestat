@@ -720,7 +720,8 @@ fn route(
     }
 
     if path == "/v1/icon-catalog" {
-        return response_json(200, "OK", &icon_catalog::public_catalog().to_string());
+        let providers = state.lock().expect("app state poisoned").providers.clone();
+        return response_json(200, "OK", &icon_catalog::public_catalog(&providers).to_string());
     }
 
     if let Some(id) = path.strip_prefix("/v1/icons/") {

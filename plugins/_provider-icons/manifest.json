@@ -615,6 +615,28 @@
         }
       }
     },
+    "amuxai": {
+      "name": "Amux AI",
+      "monochrome": "amuxai.svg",
+      "alternatives": [
+        "amuxai"
+      ],
+      "fullName": "Amux AI",
+      "category": "provider",
+      "searchTerms": [
+        "Amux AI"
+      ],
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/488",
+      "primaryColour": "#000000",
+      "colourTheme": [
+        "#000000"
+      ],
+      "artworks": {
+        "text": {
+          "monochrome": "amuxai-text.svg"
+        }
+      }
+    },
     "anspire": {
       "name": "Anspire",
       "monochrome": "anspire.svg",
@@ -4223,6 +4245,29 @@
         }
       }
     },
+    "hopbase": {
+      "name": "HopBase",
+      "monochrome": "hopbase.svg",
+      "alternatives": [
+        "hopbase"
+      ],
+      "fullName": "HopBase",
+      "category": "provider",
+      "searchTerms": [
+        "HopBase"
+      ],
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/487",
+      "primaryColour": "#C45100",
+      "colourTheme": [
+        "#C45100"
+      ],
+      "color": "hopbase-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "hopbase-text.svg"
+        }
+      }
+    },
     "huawei": {
       "name": "Huawei",
       "monochrome": "huawei.svg",
@@ -5492,6 +5537,29 @@
         }
       }
     },
+    "lobebase": {
+      "name": "LobeBase",
+      "monochrome": "lobebase.svg",
+      "alternatives": [
+        "lobebase"
+      ],
+      "fullName": "LobeBase",
+      "category": "provider",
+      "searchTerms": [
+        "LobeBase"
+      ],
+      "upstreamUrl": "https://icons.lobehub.com/components/lobe-base",
+      "primaryColour": "#8B4DCE",
+      "colourTheme": [
+        "#8B4DCE"
+      ],
+      "color": "lobebase-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "lobebase-text.svg"
+        }
+      }
+    },
     "lobehub": {
       "name": "LobeHub",
       "monochrome": "lobehub.svg",
@@ -5716,6 +5784,23 @@
           "monochrome": "manus-text.svg"
         }
       }
+    },
+    "martllm": {
+      "name": "MartLLM",
+      "monochrome": "martllm.svg",
+      "alternatives": [
+        "martllm"
+      ],
+      "fullName": "MartLLM",
+      "category": "provider",
+      "searchTerms": [
+        "MartLLM"
+      ],
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/483",
+      "primaryColour": "#000000",
+      "colourTheme": [
+        "#000000"
+      ]
     },
     "mastra": {
       "name": "Mastra",
@@ -6131,11 +6216,22 @@
       "alternatives": [
         "morse"
       ],
+      "fullName": "Morse",
+      "category": "provider",
       "searchTerms": [
         "Morse"
       ],
-      "upstreamUrl": "https://github.com/steipete/CodexBar/blob/c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb/Sources/CodexBar/Resources/ProviderIcon-morse.svg",
-      "colourTheme": []
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/486",
+      "primaryColour": "#1A1D23",
+      "colourTheme": [
+        "#1A1D23"
+      ],
+      "color": "morse-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "morse-text.svg"
+        }
+      }
     },
     "moxt": {
       "name": "Moxt",
@@ -8436,6 +8532,29 @@
         }
       }
     },
+    "subq": {
+      "name": "SubQ",
+      "monochrome": "subq.svg",
+      "alternatives": [
+        "subq"
+      ],
+      "fullName": "SubQ",
+      "category": "provider",
+      "searchTerms": [
+        "SubQ"
+      ],
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/493",
+      "primaryColour": "#2F499E",
+      "colourTheme": [
+        "#2F499E"
+      ],
+      "color": "subq-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "subq-text.svg"
+        }
+      }
+    },
     "suno": {
       "name": "Suno",
       "monochrome": "suno.svg",
@@ -8803,11 +8922,22 @@
       "alternatives": [
         "trustedrouter"
       ],
+      "fullName": "TrustedRouter",
+      "category": "provider",
       "searchTerms": [
         "TrustedRouter"
       ],
-      "upstreamUrl": "https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/Sources/CodexBar/Resources/ProviderIcon-trustedrouter.svg",
-      "colourTheme": []
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/484",
+      "primaryColour": "#0F9D58",
+      "colourTheme": [
+        "#0F9D58"
+      ],
+      "color": "trustedrouter-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "trustedrouter-text.svg"
+        }
+      }
     },
     "turix": {
       "name": "TuriX",
@@ -9181,6 +9311,29 @@
       "artworks": {
         "text": {
           "monochrome": "volcengine-text.svg"
+        }
+      }
+    },
+    "vora": {
+      "name": "Vora Compute",
+      "monochrome": "vora.svg",
+      "alternatives": [
+        "vora"
+      ],
+      "fullName": "Vora Compute",
+      "category": "provider",
+      "searchTerms": [
+        "Vora Compute"
+      ],
+      "upstreamUrl": "https://github.com/lobehub/lobe-icons/pull/491",
+      "primaryColour": "#2EE59D",
+      "colourTheme": [
+        "#2EE59D"
+      ],
+      "color": "vora-color.svg",
+      "artworks": {
+        "text": {
+          "monochrome": "vora-text.svg"
         }
       }
     },

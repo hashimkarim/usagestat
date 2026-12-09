@@ -1,4 +1,4 @@
 {
-  "archive": "/home/hashim/Applications/T3CodeNightly/tmp/claude-1000/-mnt-shared-Git-usagestat/d4a67cfe-4d53-4e5d-bf9b-817da4a06f7b/scratchpad/pack/agenticdriver-provider-icons-1.2.1.tgz",
-  "sha256": "266dba52b1eb25b8cb760580e7caacf315ae6c2589b523e3ccc9ae9e68d55f59"
+  "archive": "https://github.com/agenticdriver/provider-icons/releases/download/v1.2.1/agenticdriver-provider-icons-1.2.1.tgz",
+  "sha256": "251df60d5d1b5836fbc9da68bdf8e8d689c9c2352d30740dc30159be48c0ea80"
 }

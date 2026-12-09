@@ -59,16 +59,21 @@ fn provider_aliases() -> &'static BTreeMap<String, String> {
     ALIASES.get_or_init(|| serde_json::from_str(PROVIDER_ALIASES).expect("provider icon aliases"))
 }
 
-pub fn public_catalog() -> Value {
+pub fn public_catalog(providers: &[ProviderSummary]) -> Value {
     let library = active();
     let icons: Vec<_> = library.catalog["icons"]
         .as_object()
         .into_iter()
         .flatten()
         .map(|(id, value)| {
+            // Colour artwork painted in one ink adds nothing over the monochrome
+            // mark, and a fixed ink can vanish on one theme; offer monochrome.
+            let color = value["color"].as_str().is_some_and(|file| {
+                library_svg(&library, file, providers).is_none_or(|svg| !single_colour(&svg))
+            });
             json!({
                 "id":id,"name":value["name"],"alternatives":value["alternatives"],
-                "monochrome":true,"color":value.get("color").is_some(),
+                "monochrome":true,"color":color,
             })
         })
         .collect();
@@ -79,6 +84,48 @@ pub fn public_catalog() -> Value {
         }
     }
     json!({"icons":icons,"aliases":aliases,"version":library.version,"source":library.source})
+}
+
+/// True when an SVG paints with at most one neutral ink (black, white, grey or
+/// `currentColor`), so it carries no colour beyond the monochrome mark. Any
+/// hue, second paint, gradient or pattern makes it colour artwork.
+fn single_colour(svg: &str) -> bool {
+    let mut paints = std::collections::BTreeSet::new();
+    for property in ["fill", "stroke", "stop-color"] {
+        for (separator, end) in [("=\"", '"'), (":", ';')] {
+            let needle = format!("{property}{separator}");
+            for (index, _) in svg.match_indices(&needle) {
+                let rest = &svg[index + needle.len()..];
+                let value = rest[..rest.find([end, '"', '}', '\'']).unwrap_or(rest.len())]
+                    .trim()
+                    .to_ascii_lowercase();
+                if value.starts_with("url(") {
+                    return false;
+                }
+                if !matches!(value.as_str(), "" | "none" | "transparent") {
+                    paints.insert(value);
+                }
+            }
+        }
+    }
+    match paints.iter().next() {
+        None => true,
+        Some(_) if paints.len() > 1 => false,
+        Some(paint) => neutral(paint),
+    }
+}
+
+fn neutral(paint: &str) -> bool {
+    if matches!(paint, "currentcolor" | "black" | "white" | "gray" | "grey") {
+        return true;
+    }
+    let hex = paint.trim_start_matches('#');
+    let digits: Vec<u8> = match hex.len() {
+        3 | 4 => hex.chars().take(3).filter_map(|c| c.to_digit(16).map(|d| (d * 17) as u8)).collect(),
+        6 | 8 => (0..3).filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect(),
+        _ => return false,
+    };
+    digits.len() == 3 && digits.iter().max().unwrap() - digits.iter().min().unwrap() <= 24
 }
 
 fn parameter<'a>(query: &'a str, key: &str) -> Option<&'a str> {
@@ -515,6 +562,31 @@ fn with_ink(svg: String, ink: Option<&str>) -> String {
     tinted
 }
 
+/// Reads a catalogue SVG from a downloaded library, or from the bundled copy
+/// beside the registered plugin folders.
+fn library_svg(library: &Library, file: &str, providers: &[ProviderSummary]) -> Option<String> {
+    if !valid_svg_name(file) {
+        return None;
+    }
+    if let Some(root) = &library.root {
+        return read_svg(&root.join("assets").join(file));
+    }
+    providers
+        .iter()
+        .filter_map(|provider| provider.icon.as_ref())
+        .flat_map(|icon| [&icon.path, &icon.monochrome_path, &icon.color_path])
+        .flatten()
+        .filter_map(|path| {
+            let parent = Path::new(path).parent()?;
+            Some(if parent.file_name().is_some_and(|n| n == "_provider-icons") {
+                parent.to_path_buf()
+            } else {
+                parent.parent().unwrap_or(parent).join("_provider-icons")
+            })
+        })
+        .find_map(|root| read_svg(&root.join(file)))
+}
+
 pub fn serve(id: &str, query: &str, providers: &[ProviderSummary]) -> Option<String> {
     let ink = parameter(query, "ink");
     let response_svg = |svg: &str| response_svg(&with_ink(svg.to_string(), ink));
@@ -542,36 +614,15 @@ pub fn serve(id: &str, query: &str, providers: &[ProviderSummary]) -> Option<Str
     };
     let chosen = library.catalog["aliases"][chosen].as_str().unwrap_or(chosen);
     let entry = &library.catalog["icons"][chosen];
-    if let Some(file) = entry
-        .get(style)
-        .or_else(|| entry.get("monochrome"))
-        .and_then(Value::as_str)
-        .filter(|file| valid_svg_name(file))
-    {
-        if let Some(root) = &library.root {
-            if let Some(svg) = read_svg(&root.join("assets").join(file)) {
-                return Some(response_svg(&svg));
-            }
-        }
-        for provider in providers {
-            if let Some(icon) = &provider.icon {
-                for path in [&icon.path, &icon.monochrome_path, &icon.color_path]
-                    .into_iter()
-                    .flatten()
-                {
-                    let Some(parent) = Path::new(path).parent() else {
-                        continue;
-                    };
-                    let root = if parent.file_name().is_some_and(|n| n == "_provider-icons") {
-                        parent.to_path_buf()
-                    } else {
-                        parent.parent().unwrap_or(parent).join("_provider-icons")
-                    };
-                    if let Some(svg) = read_svg(&root.join(file)) {
-                        return Some(response_svg(&svg));
-                    }
-                }
-            }
+    // Single-ink colour artwork is served as the monochrome mark, as the
+    // published catalogue advertises.
+    let colour = (style == "color")
+        .then(|| entry["color"].as_str())
+        .flatten()
+        .filter(|file| library_svg(&library, file, providers).is_some_and(|svg| !single_colour(&svg)));
+    if let Some(file) = colour.or_else(|| entry["monochrome"].as_str()) {
+        if let Some(svg) = library_svg(&library, file, providers) {
+            return Some(response_svg(&svg));
         }
     }
     // Providers outside the shared catalogue can still choose the monochrome
@@ -598,6 +649,19 @@ pub fn serve(id: &str, query: &str, providers: &[ProviderSummary]) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_ink_colour_artwork_counts_as_monochrome() {
+        assert!(single_colour(r##"<svg><path fill="#1A1D23"/><path fill="#1a1d23"/></svg>"##));
+        assert!(single_colour(r#"<svg><path fill="currentColor"/><path fill="none"/></svg>"#));
+        assert!(single_colour(r#"<svg><path d="M0 0"/></svg>"#));
+        // Theme ink plus a brand colour, as in Kimi's mark, stays colour.
+        assert!(!single_colour(r##"<svg><path fill="#1783FF"/><path fill="currentColor"/></svg>"##));
+        assert!(!single_colour(r##"<svg><path style="fill:#000;stroke:#0F9D58"/></svg>"##));
+        assert!(!single_colour(r#"<svg><path fill="url(#g)"/></svg>"#));
+        // One real brand hue, such as Claude's orange, is colour artwork.
+        assert!(!single_colour(r##"<svg><path fill="#D97757"/></svg>"##));
+    }
 
     #[test]
     fn ink_sets_the_root_colour_for_current_color_artwork() {
@@ -768,7 +832,7 @@ mod tests {
         assert!(reply.contains("Content-Security-Policy: sandbox; default-src 'none'"));
         assert!(reply.contains("X-Content-Type-Options: nosniff"));
         assert_eq!(provider_aliases()["typesafe"], "typesafeai");
-        let catalog = public_catalog();
+        let catalog = public_catalog(&[]);
         assert_eq!(catalog["source"], "bundled");
         assert_eq!(catalog["aliases"]["abacus-ai"], "abacus");
     }

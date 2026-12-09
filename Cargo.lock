@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "usagestat-cli"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "usagestat-core"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "chrono",
  "dirs",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "usagestat-daemon"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3091,7 +3091,7 @@ dependencies = [
 
 [[package]]
 name = "usagestat-plugins"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "age",
  "anyhow",
@@ -3118,7 +3118,7 @@ dependencies = [
 
 [[package]]
 name = "usagestat-service"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "usagestat-core",
  "windows",

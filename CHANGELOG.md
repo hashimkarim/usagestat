@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.3 - 2026-12-09
 
 - Antigravity is one `antigravity` provider that reads limits only through the official `agy usage --json` (agy 1.5.22 or newer), following Google's updated Antigravity terms, which forbid third-party use of its sign-in tokens. Background refreshes run agy at most once every 5 minutes and reuse that reading in between; a manual refresh always runs it. It shows Gemini 5h and weekly, Argon weekly and Other 5h and weekly limits. The token, Cloud Code and IDE language-server paths are removed, and `antigravity-cli` and `antigravity-ide` settings move to `antigravity` automatically.
 - Codex archived sessions compressed as `.jsonl.zst` are read, and a session present both plain and compressed counts once. A symlinked log folder is followed and each file counts once. The local log cache rebuilds once (cache v16).
@@ -14,8 +14,8 @@
 - Windsurf, Mistral, Venice, xAI, Grok, Doubao, Kimi, Kiro, Qoder and AWS Bedrock follow their latest APIs: partial data is kept instead of failing, Venice falls back to key rate limits, Kiro lists each bonus grant, Qoder shows a Teams balance, and Bedrock keeps measured $0 days and caches results for 6 hours.
 - New provider: Morse (key limit and additional usage).
 - Price Claude Fable and Mythos 5, 5.1 and 5.2 at Anthropic's published rates.
-- Bundle provider-icons 1.2.1. Lobot, API Store, TrustedRouter, Qwen Cloud and Morse have their own marks; Claude Platform, Google Developer, SiliconFlow and Trae CN use the Claude, Google, SiliconCloud and Trae marks with their colour versions; LLM Proxy shows its own chain mark instead of the OpenAI logo. 122 providers now take their icon from the library.
-- Colour icons follow the dashboard theme: parts drawn in the theme's ink (`/v1/icons/…?ink=RRGGBB`) no longer turn black on the dark theme (LongCat, Poe, Qoder, Tripo), and Kimi's K no longer disappears on the light theme.
+- Bundle provider-icons 1.2.1. Lobot, API Store, Qwen Cloud and Morse have their own marks, and TrustedRouter gains a colour icon; Claude Platform, Google Developer, SiliconFlow and Trae CN use the Claude, Google, SiliconCloud and Trae marks with their colour versions; LLM Proxy shows its own chain mark instead of the OpenAI logo. 122 providers now take their icon from the library.
+- Colour icons follow the dashboard theme: parts drawn in the theme's ink (`/v1/icons/…?ink=RRGGBB`) no longer turn black on the dark theme (LongCat, Poe, Qoder, Tripo), and Kimi's K no longer disappears on the light theme. A "colour" icon painted in a single neutral ink, such as Morse's, is shown as the monochrome mark.
 
 ## 2.4.2 - 2026-11-24
 
