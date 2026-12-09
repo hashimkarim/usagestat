@@ -23,7 +23,7 @@
   ],
   "upstream": {
     "repository": "https://github.com/steipete/CodexBar",
-    "revision": "a26ca57b518667a659d69524c473af2735069612",
+    "revision": "c1bde710638c3a66ebdcc8a0e5173f8b2d510dfb",
     "path": "Sources/CodexBarCore/Resources/Plugins/llmman.js",
     "sha256": "eb48d35bb101fda0e3bf122eea358c6e16ea937ac72376e6e4ede52e7828d209",
     "license": "MIT"

@@ -125,6 +125,8 @@ for ident in ['cursor','cursor-nightly']:
 NOTES['kimi'] += ' Current ratio pools and expiring gift credits are covered by tests/provider-inspo-20261026.test.cjs; exhausted monthly pools retain primary precedence.'
 NOTES['qwencloud'] += ' Individual subscription and explicit team Token Plan sources share the existing identity; empty team results do not fall back to another billing source.'
 NOTES['vercel'] += ' Explicit personal-budget mode requires its own access token and scopes results to the selected user/team; Gateway balance remains the default.'
+for ident in ['morse', 'nous', 'googledeveloper', 'museai', 'gemini-apps']:
+    FIXTURES.setdefault(ident, []).append('tests/provider-inspo-20261209.test.cjs')
 
 def inventory():
     records=[]

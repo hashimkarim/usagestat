@@ -1588,7 +1588,7 @@
       "id": "gemini-apps",
       "manifest": "plugins/gemini-apps/plugin.json",
       "entry": "plugins/gemini-apps/plugin.js",
-      "entrySha256": "1d26c4da013575c02ca45cb46bae3e087b389315aa5838071af3e40517e9140e",
+      "entrySha256": "02a35c721e679fa1e9c173ea163af1af7077b09b82c82010c5ed4f8f2bec9405",
       "declaredModes": [
         "web"
       ],
@@ -1611,7 +1611,8 @@
         "tests/bundled-providers.test.cjs",
         "tests/inspo-sync-20260927.test.cjs",
         "tests/provider-inspo-20261026.test.cjs",
-        "crates/usagestat-plugins/src/cookie_sessions.rs"
+        "crates/usagestat-plugins/src/cookie_sessions.rs",
+        "tests/provider-inspo-20261209.test.cjs"
       ],
       "auditNote": "Manual instance-scoped opaque cookie session on the permitted Gemini GraphQL usage route. Stable provider identity and GEMINI_COOKIE alias preserved. Browser-bound live sessions remain unverified. Manual cookie injection is native, instance-bound and restricted to reviewed HTTPS routes; automatic browser import and live acceptance are unverified."
     },
@@ -1646,7 +1647,7 @@
       "id": "googledeveloper",
       "manifest": "plugins/googledeveloper/plugin.json",
       "entry": "plugins/googledeveloper/plugin.js",
-      "entrySha256": "ab473b43f174bc02575549f878a86a9a96715be254776132e926dbf6df40c2b7",
+      "entrySha256": "e7fa03675e6c2569e8cd6ad32dccbf2088b607917be86b3b4b9a4bfefce8ba71",
       "declaredModes": [
         "web"
       ],
@@ -1665,7 +1666,8 @@
       "branchesOnSourceMode": false,
       "fixtures": [
         "tests/bundled-providers.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
+        "tests/provider-inspo-20261026.test.cjs",
+        "tests/provider-inspo-20261209.test.cjs"
       ],
       "auditNote": "Vendored CodexBar provider with a bounded native asynchronous host adapter and explicit credential/endpoint routing. Disabled by default. Adapter fixtures do not qualify real credentials, browser import, or every optional upstream workflow; cache TTL is not persisted."
     },
@@ -2368,6 +2370,35 @@
       "auditNote": "Configured credentials and HTTP request code inspected; real credentials, API responses and provider/account behavior remain unverified on each OS."
     },
     {
+      "id": "morse",
+      "manifest": "plugins/morse/plugin.json",
+      "entry": "plugins/morse/plugin.js",
+      "entrySha256": "c4cb7c870c2e1195c98710c14de75413c4baa5b4f88a0d12e190bf114db36258",
+      "declaredModes": [
+        "api"
+      ],
+      "autoMode": "api",
+      "osStatus": {
+        "linux": "I",
+        "macos": "I",
+        "windows": "I"
+      },
+      "liveCredentialQualification": "unverified",
+      "methods": [
+        "configured token/key",
+        "native bundled-provider adapter"
+      ],
+      "hostCalls": [],
+      "literalPathEvidence": [],
+      "branchesOnSourceMode": false,
+      "fixtures": [
+        "tests/bundled-providers.test.cjs",
+        "tests/provider-inspo-20261026.test.cjs",
+        "tests/provider-inspo-20261209.test.cjs"
+      ],
+      "auditNote": "Vendored CodexBar provider with a bounded native asynchronous host adapter and explicit credential/endpoint routing. Disabled by default. Adapter fixtures do not qualify real credentials, browser import, or every optional upstream workflow; cache TTL is not persisted."
+    },
+    {
       "id": "munito",
       "manifest": "plugins/munito/plugin.json",
       "entry": "plugins/munito/plugin.js",
@@ -2427,7 +2458,7 @@
       "id": "museai",
       "manifest": "plugins/museai/plugin.json",
       "entry": "plugins/museai/plugin.js",
-      "entrySha256": "fe198375252bc1a8ed21e3512b7a5537ded48a0c4ad978d05b2e71c141cb79e6",
+      "entrySha256": "10d27b01d537582704e5287ca101736d0fef3fa5e0ac0d2121f33a8925e81a91",
       "declaredModes": [
         "web"
       ],
@@ -2448,7 +2479,8 @@
       "fixtures": [
         "tests/bundled-providers.test.cjs",
         "tests/provider-inspo-20261004.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
+        "tests/provider-inspo-20261026.test.cjs",
+        "tests/provider-inspo-20261209.test.cjs"
       ],
       "auditNote": "Separate muse.ai web provider; bounded action discovery and instance-local public action ID caching. Manual cookies only; weekly percentages and reported top-ups remain separate. Real sessions unverified."
     },
@@ -2538,7 +2570,7 @@
       "id": "nous",
       "manifest": "plugins/nous/plugin.json",
       "entry": "plugins/nous/plugin.js",
-      "entrySha256": "0b465e67521597392ad9dbd42efa584be1838b6b2e81c49e9a2eab8aaf2785a8",
+      "entrySha256": "186730d0d1eb629f991b20970b6a88b8592f02935c7f0481d5aa37356a19b6b6",
       "declaredModes": [
         "api"
       ],
@@ -2558,7 +2590,8 @@
       "branchesOnSourceMode": false,
       "fixtures": [
         "tests/bundled-providers.test.cjs",
-        "tests/provider-inspo-20261026.test.cjs"
+        "tests/provider-inspo-20261026.test.cjs",
+        "tests/provider-inspo-20261209.test.cjs"
       ],
       "auditNote": "Vendored CodexBar provider with a bounded native asynchronous host adapter and explicit credential/endpoint routing. Disabled by default. Adapter fixtures do not qualify real credentials, browser import, or every optional upstream workflow; cache TTL is not persisted."
     },
