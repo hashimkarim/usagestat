@@ -112,12 +112,16 @@
     return "$" + (micros / 1000000).toFixed(2)
   }
 
-  function buildQuotaLine(ctx, label, remainingPercent, resetsAt, periodDurationMs) {
+  // Protobuf omits a zero remaining percentage, so a window with a positive
+  // reset but no remaining field is exhausted. Windows with neither field are absent.
+  function buildQuotaLine(ctx, label, remainingPercent, resetAtUnix, periodDurationMs) {
     var remaining = readFiniteNumber(remainingPercent)
-    if (remaining === null) return null
+    var resetSeconds = readFiniteNumber(resetAtUnix)
+    var resetsAt = resetSeconds !== null && resetSeconds > 0 ? unixSecondsToIso(ctx, resetSeconds) : null
+    if (remaining === null && !resetsAt) return null
     var line = {
       label: label,
-      used: clampPercent(100 - remaining),
+      used: clampPercent(100 - (remaining === null ? 0 : remaining)),
       limit: 100,
       format: { kind: "percent" },
       periodDurationMs: periodDurationMs,
@@ -126,36 +130,21 @@
     return ctx.line.progress(line)
   }
 
-  function hasQuotaContract(planStatus) {
-    return (
-      readFiniteNumber(planStatus && planStatus.dailyQuotaRemainingPercent) !== null &&
-      readFiniteNumber(planStatus && planStatus.weeklyQuotaRemainingPercent) !== null &&
-      readFiniteNumber(planStatus && planStatus.dailyQuotaResetAtUnix) !== null &&
-      readFiniteNumber(planStatus && planStatus.weeklyQuotaResetAtUnix) !== null
-    )
-  }
-
   function buildOutput(ctx, userStatus) {
     var planStatus = (userStatus && userStatus.planStatus) || {}
-    if (!hasQuotaContract(planStatus)) throw QUOTA_HINT
 
     var planInfo = planStatus.planInfo || {}
     var planName = typeof planInfo.planName === "string" && planInfo.planName.trim()
       ? planInfo.planName.trim()
       : "Unknown"
 
-    var dailyReset = unixSecondsToIso(ctx, planStatus.dailyQuotaResetAtUnix)
-    var weeklyReset = unixSecondsToIso(ctx, planStatus.weeklyQuotaResetAtUnix)
     var extraUsageBalance = formatDollarsFromMicros(planStatus.overageBalanceMicros)
+    var dailyLine = buildQuotaLine(ctx, "Daily quota", planStatus.dailyQuotaRemainingPercent, planStatus.dailyQuotaResetAtUnix, DAY_MS)
+    var weeklyLine = buildQuotaLine(ctx, "Weekly quota", planStatus.weeklyQuotaRemainingPercent, planStatus.weeklyQuotaResetAtUnix, WEEK_MS)
 
-    if (!dailyReset || !weeklyReset) throw QUOTA_HINT
+    if (!dailyLine && !weeklyLine) throw QUOTA_HINT
 
-    var dailyLine = buildQuotaLine(ctx, "Daily quota", planStatus.dailyQuotaRemainingPercent, dailyReset, DAY_MS)
-    var weeklyLine = buildQuotaLine(ctx, "Weekly quota", planStatus.weeklyQuotaRemainingPercent, weeklyReset, WEEK_MS)
-
-    if (!dailyLine || !weeklyLine) throw QUOTA_HINT
-
-    var lines = [dailyLine, weeklyLine]
+    var lines = [dailyLine, weeklyLine].filter(Boolean)
     if (extraUsageBalance) {
       lines.push(ctx.line.text({ label: "Extra usage balance", value: extraUsageBalance }))
     }

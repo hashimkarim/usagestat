@@ -161,7 +161,10 @@
       detail: detail,
     };
     if (reset) opts.resetsAt = reset;
-    return { displayName: "Qoder", source: "web", plan: loginMethod, lines: [ctx.line.progress(opts)] };
+    return {
+      planTotal: merged.total,
+      snapshot: { displayName: "Qoder", source: "web", plan: loginMethod, lines: [ctx.line.progress(opts)] },
+    };
   }
 
   function collectCreditWindows(ctx, value, out) {
@@ -199,7 +202,66 @@
     collectCreditWindows(ctx, root, lines);
     lines.sort(function (a, b) { return b.used - a.used; });
     if (!lines.length) throw "Missing Qoder credit usage.";
-    return { displayName: "Qoder", source: "web", plan: loginMethod, lines: lines };
+    return { planTotal: null, snapshot: { displayName: "Qoder", source: "web", plan: loginMethod, lines: lines } };
+  }
+
+  function finiteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  function formatCredits(value) {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+
+  // Teams members see an empty personal quota; the organization pool is only
+  // in the presentation endpoint. Anything unexpected keeps the member result.
+  function organizationBalance(ctx, root, member) {
+    if (!root || typeof root !== "object" || Array.isArray(root) || root.displayMode !== "qoder") return null;
+    var usage = root.qoderUsage;
+    if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
+    if (usage.usageType != null && usage.usageType !== "credits") return null;
+    if (usage.userType !== "teams") return null;
+    var pkg = usage.orgResourcePackage;
+    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg) || pkg.available === false) return null;
+    var used = finiteNumber(pkg.used);
+    var total = finiteNumber(pkg.cap);
+    var remaining = pkg.remaining == null ? null : finiteNumber(pkg.remaining);
+    if (used === null || total === null || total <= 0 || used < 0 || pkg.remaining != null && (remaining === null || remaining < 0)) return null;
+
+    var usedPercent;
+    if (remaining !== null && remaining > 0) usedPercent = (1 - remaining / total) * 100;
+    else if (remaining === 0 || usage.isQuotaExceeded === true) usedPercent = 100;
+    else usedPercent = used / total * 100;
+    var displayUsed = remaining !== null ? Math.max(0, total - remaining) : usage.isQuotaExceeded !== true ? used : null;
+    var refresh = parseDate(ctx, usage.refreshAt) || parseDate(ctx, usage.expiresAt);
+
+    var memberLine = Object.assign({}, member.lines[0], { used: 100 });
+    if (refresh) memberLine.resetsAt = refresh;
+    var balance = { label: "Balance", used: Math.max(0, Math.min(100, usedPercent)), limit: 100, format: { kind: "percent" } };
+    if (displayUsed !== null) balance.detail = formatCredits(displayUsed) + "/" + formatCredits(total) + " credits used";
+    if (refresh) balance.resetsAt = refresh;
+    return Object.assign({}, member, { lines: [memberLine, ctx.line.progress(balance)] });
+  }
+
+  function withOrganizationBalance(ctx, origin, cookie, member) {
+    try {
+      var result = ctx.util.requestJson({
+        method: "GET",
+        url: origin + "/sash/api/v2/me/usage",
+        headers: {
+          Cookie: cookie,
+          Accept: "application/json, text/plain, */*",
+          Referer: origin + "/account/usage",
+          "User-Agent": USER_AGENT,
+        },
+        timeoutMs: 3000,
+      });
+      if (result.resp.status < 200 || result.resp.status >= 300) return member;
+      return organizationBalance(ctx, result.json, member) || member;
+    } catch (error) {
+      ctx.host.log.warn("Qoder organization balance unavailable: " + String(error));
+      return member;
+    }
   }
 
   function probe(ctx) {
@@ -208,16 +270,20 @@
     var authFailed = false;
     var lastError = null;
     var regions = [
-      [GLOBAL_API, "https://qoder.com/account/usage", "Qoder"],
-      [CHINA_API, "https://qoder.com.cn/account/usage", "Qoder China"],
+      ["https://qoder.com", GLOBAL_API, "Qoder"],
+      ["https://qoder.com.cn", CHINA_API, "Qoder China"],
     ];
     for (var i = 0; i < regions.length; i++) {
+      var origin = regions[i][0];
+      var member;
       try {
-        return snapshotFromPayload(ctx, requestRegion(ctx, regions[i][0], regions[i][1], cookie), regions[i][2]);
+        member = snapshotFromPayload(ctx, requestRegion(ctx, regions[i][1], origin + "/account/usage", cookie), regions[i][2]);
       } catch (error) {
         if (error && error.auth) authFailed = true;
         else lastError = error;
+        continue;
       }
+      return member.planTotal === 0 ? withOrganizationBalance(ctx, origin, cookie, member.snapshot) : member.snapshot;
     }
     if (authFailed) throw "Qoder session expired.";
     throw lastError || "No Qoder usage payload.";

@@ -102,7 +102,7 @@
     }
     if (isDataUnavailable(response.status, body)) {
       ctx.host.log.info("AWS Cost Explorer data unavailable, treating Bedrock spend as zero.");
-      return { ResultsByTime: [] };
+      return { ResultsByTime: [], dataUnavailable: true };
     }
     throw "AWS Cost Explorer API returned HTTP " + response.status + ": " + sanitizeBody(response.bodyText);
   }
@@ -138,9 +138,10 @@
           if (service.toLowerCase().indexOf("bedrock") < 0) continue;
           var metric = groups[g].Metrics && groups[g].Metrics.UnblendedCost;
           var amount = numberValue(metric && metric.Amount);
-          if (amount === null || amount <= 0) continue;
+          // A measured $0 day is history too; only credits and refunds are skipped.
+          if (amount === null || amount < 0) continue;
           total += amount;
-          services[service] = true;
+          if (amount > 0) services[service] = true;
           if (typeof date === "string" && date) byDay[date] = (byDay[date] || 0) + amount;
         }
       }
@@ -151,6 +152,48 @@
       daily.push({ date: days[i], costUsd: byDay[days[i]] });
     }
     return { total: total, daily: daily, services: Object.keys(services).sort() };
+  }
+
+  // AWS bills every Cost Explorer request, so a successful result is reused for six hours.
+  var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+  function cachePath(ctx) {
+    var dir = ctx.app && typeof ctx.app.pluginDataDir === "string" ? ctx.app.pluginDataDir.trim() : "";
+    return dir ? dir + "/cost-explorer-cache.json" : null;
+  }
+
+  function cacheKey(ctx, creds, region, range) {
+    var crypto = ctx.host.crypto || {};
+    var hash = crypto.sha256Hex || crypto.sha256;
+    if (typeof hash !== "function") return null;
+    return hash(JSON.stringify([creds.accessKeyID, region, configuredApiUrl(ctx), range.start, range.end]));
+  }
+
+  function readCache(ctx, key, nowMs) {
+    var path = cachePath(ctx);
+    if (!path || !key) return null;
+    try {
+      if (!ctx.host.fs.exists(path)) return null;
+      var entry = ctx.util.tryParseJson(ctx.host.fs.readText(path));
+      if (!entry || entry.key !== key || !Number.isFinite(entry.measuredAtMs)) return null;
+      if (entry.measuredAtMs > nowMs || nowMs >= entry.measuredAtMs + CACHE_TTL_MS) return null;
+      var parsed = entry.parsed;
+      if (!parsed || !Number.isFinite(parsed.total) || !Array.isArray(parsed.daily) || !Array.isArray(parsed.services)) return null;
+      return entry;
+    } catch (e) {
+      ctx.host.log.warn("AWS Bedrock cost cache unreadable: " + String(e));
+      return null;
+    }
+  }
+
+  function writeCache(ctx, key, nowMs, parsed) {
+    var path = cachePath(ctx);
+    if (!path || !key) return;
+    try {
+      ctx.host.fs.writeText(path, JSON.stringify({ key: key, measuredAtMs: nowMs, parsed: parsed }));
+    } catch (e) {
+      ctx.host.log.warn("AWS Bedrock cost cache write failed: " + String(e));
+    }
   }
 
   function ingestDaily(ctx, daily) {
@@ -191,13 +234,26 @@
     var region = configuredRegion(ctx);
     var budget = configuredBudget(ctx);
     var range = currentMonthRange();
-    var pages = callCostExplorer(ctx, creds, range);
-    var parsed = parsePages(pages);
+    var nowMs = Date.now();
+    var key = cacheKey(ctx, creds, region, range);
+    var cached = readCache(ctx, key, nowMs);
+    var parsed;
+    var measuredAtMs = nowMs;
+    if (cached) {
+      parsed = cached.parsed;
+      measuredAtMs = cached.measuredAtMs;
+    } else {
+      var pages = callCostExplorer(ctx, creds, range);
+      parsed = parsePages(pages);
+      // An unavailable-data zero is not a measurement worth keeping.
+      if (!pages.some(function (page) { return page.dataUnavailable; })) writeCache(ctx, key, nowMs, parsed);
+    }
     ingestDaily(ctx, parsed.daily);
     return {
       displayName: "AWS Bedrock",
       source: "api",
       plan: region,
+      fetchedAt: new Date(measuredAtMs).toISOString(),
       lines: linesFor(parsed.total, budget, parsed.services),
     };
   }

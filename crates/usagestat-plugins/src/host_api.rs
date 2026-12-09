@@ -109,6 +109,7 @@ const ENV_ALLOWLIST: &[&str] = &[
     "FACTORY_COOKIE",
     "FIREWORKS_API_KEY",
     "GEMINI_API_KEY",
+    "GH_HOST",
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GLM_API_KEY",

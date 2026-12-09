@@ -1,6 +1,7 @@
 (function () {
   var API_URL = "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions"
-  var PROBE_MODELS = ["doubao-seed-2.0-code", "doubao-1.5-pro-32k", "doubao-lite-32k"]
+  // The Coding Plan alias follows the account's configured model as individual IDs retire.
+  var PROBE_MODEL = "ark-code-latest"
 
   function getApiKey(ctx) {
     var key = ctx.host.env.get("ARK_API_KEY")
@@ -51,13 +52,8 @@
   function probe(ctx) {
     var apiKey = getApiKey(ctx)
 
-    var resp = null
-    for (var i = 0; i < PROBE_MODELS.length; i++) {
-      resp = probeModel(ctx, apiKey, PROBE_MODELS[i])
-      if (resp) break
-    }
-
-    if (!resp) throw "All Doubao probe models failed. Check your API key and account."
+    var resp = probeModel(ctx, apiKey, PROBE_MODEL)
+    if (!resp) throw "Doubao Coding Plan probe failed. Check your API key and account."
 
     var headers = resp.headers || {}
     var remaining = parseInt(headers["x-ratelimit-remaining-requests"] || headers["X-Ratelimit-Remaining-Requests"], 10)

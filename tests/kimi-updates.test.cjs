@@ -76,7 +76,8 @@ test("Kimi optional membership failures preserve Code API quotas and cookie-sour
   const app = load("kimi", { provider: { apiKey: "key", cookieHeader: "kimi-auth=web-token" }, request });
   assert.equal(metric(app.probe(), "Weekly").used, 20);
   const off = load("kimi", { provider: { apiKey: "key", cookieHeader: "kimi-auth=web-token", settings: { cookieSource: "off" } }, request });
-  assert.equal(lines(off.probe()).length, 2);
+  // Two Code windows plus the disclosure that the monthly pool is unknown.
+  assert.deepEqual(lines(off.probe()).map((line) => line.label), ["Session", "Weekly", "Total usage"]);
   assert.equal(off.requests.length, 1);
 });
 

@@ -200,6 +200,12 @@
     return cents / 100;
   }
 
+  // onDemandCap.val is USD cents, like every other Cent value.
+  function formatCapDollars(cents) {
+    const dollars = Math.round(cents) / 100;
+    return Number.isInteger(dollars) ? "$" + String(dollars) : "$" + dollars.toFixed(2);
+  }
+
   function balanceLine(ctx, usd) {
     return ctx.line.text({ label: "Balance", value: "$" + usd.toFixed(2) });
   }
@@ -304,7 +310,7 @@
       const periodLines = [
         ctx.line.progress({ label: period.type === "USAGE_PERIOD_TYPE_WEEKLY" ? "Weekly limit" : "Monthly limit", used: clampPercent(percent), limit: 100,
           format: { kind: "percent" }, resetsAt: ctx.util.toIso(end), periodDurationMs: end - start }),
-        ctx.line.badge({ label: "Pay as you go", text: cap > 0 ? String(cap) + " cap" : "Disabled", color: cap > 0 ? "#22c55e" : "#a3a3a3" }),
+        ctx.line.badge({ label: "Pay as you go", text: cap > 0 ? formatCapDollars(cap) + " cap" : "Disabled", color: cap > 0 ? "#22c55e" : "#a3a3a3" }),
       ];
       if (balance !== null) periodLines.push(balanceLine(ctx, balance));
       return { plan: fetchPlanName(ctx, auth.token), source: "api", lines: periodLines };
@@ -333,7 +339,7 @@
       }),
       ctx.line.badge({
         label: "Pay as you go",
-        text: onDemandCapUnits > 0 ? String(onDemandCapUnits) + " cap" : "Disabled",
+        text: onDemandCapUnits > 0 ? formatCapDollars(onDemandCapUnits) + " cap" : "Disabled",
         color: onDemandCapUnits > 0 ? "#22c55e" : "#a3a3a3",
       }),
     ];
