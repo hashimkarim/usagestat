@@ -102,6 +102,18 @@ as well. Deleting the cache is safe; the next pass rebuilds it. Increment the
 cache version when changing parsing semantics; pricing updates use the separate
 pricing revision so request counters can survive a rate-table update.
 
+A symlinked log root is followed, but directory links inside it are not, since
+they can loop or lead outside the tree. A file reached through several roots or
+file links is read once.
+
+Codex archives a finished rollout `X.jsonl` by compressing it to `X.jsonl.zst`
+and then removing the plain file. Both are read as the same rollout: while both
+exist only the plain file counts, and the archive is decompressed once the plain
+file is gone. The session ID falls back to the plain file's name, so archiving
+does not change it. An archive that cannot be decompressed, or that expands past
+1 GiB, keeps the rows the plain file had already contributed; it never stops the
+rest of the provider's logs from being read.
+
 Saved historical days remain available after their original logs are removed.
 Older days without model detail cannot be reconstructed from the aggregate daily
 total alone; they need the original logs or a fresh upstream daily breakdown.

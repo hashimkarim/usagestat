@@ -1,7 +1,7 @@
 //! Gemini CLI chat logs: `<tmp>/<project>/chats/**/*.jsonl` (current) and
 //! legacy whole-document `*.json`. Only token, model, timestamp and session
 //! metadata are read; message content is never retained.
-use super::local_usage::{LocalUsageEvent, parse_ts};
+use super::local_usage::{LocalUsageEvent, parse_ts, walk_files};
 use super::pricing;
 use anyhow::Result;
 use serde::Deserialize;
@@ -18,7 +18,12 @@ pub(super) fn files(root: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     for project in projects.flatten() {
-        collect(&project.path().join("chats"), &mut out);
+        out.extend(walk_files(&project.path().join("chats"), &|path| {
+            matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("json" | "jsonl")
+            )
+        }));
     }
     out.iter()
         .filter(|path| {
@@ -27,23 +32,6 @@ pub(super) fn files(root: &Path) -> Vec<PathBuf> {
         })
         .cloned()
         .collect()
-}
-
-fn collect(dir: &Path, out: &mut BTreeSet<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(&path, out);
-        } else if matches!(
-            path.extension().and_then(|s| s.to_str()),
-            Some("json" | "jsonl")
-        ) {
-            out.insert(path);
-        }
-    }
 }
 
 #[derive(Deserialize)]

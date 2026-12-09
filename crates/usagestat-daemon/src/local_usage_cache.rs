@@ -21,7 +21,9 @@ use usagestat_core::{paths, usage_daily};
 // 13: events keep the git branch recorded by Claude Code and Codex.
 // 14: Codex ledger records pair with their token_count neighbour across counters.
 // 15: Codex events keep their Fast/Ultrafast service tier for pricing.
-const VERSION: u32 = 15;
+// 16: archived Codex rollouts (.jsonl.zst) are read, linked files count once, and
+//     projects skip symlinked .git files (and macOS privacy-protected folders).
+const VERSION: u32 = 16;
 const TTL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,8 +176,18 @@ impl Cache {
             .filter(|path| !files.contains(*path))
             .cloned()
             .collect();
+        // Codex archives `X.jsonl` as `X.jsonl.zst`. Keep the plain file's
+        // rows in case the archive cannot be read.
+        let mut archived_from = HashMap::new();
         for path in gone {
-            self.files.remove(&path);
+            if let Some(cached) = self.files.remove(&path) {
+                let mut archive = path.clone().into_os_string();
+                archive.push(".zst");
+                let archive = PathBuf::from(archive);
+                if files.contains(&archive) {
+                    archived_from.insert(archive, cached);
+                }
+            }
             self.dirty.remove(&path);
             self.removed.insert(path);
             changed = true;
@@ -209,9 +221,22 @@ impl Cache {
                     // Claude cache rows are compacted. Recover request boundaries
                     // before applying tiered prompt prices, never price a day as a request.
                     let stamp = fingerprint(path)?;
-                    let events = compact(scan(path)?);
-                    file.events = events;
-                    file.fingerprint = stamp;
+                    match scan(path) {
+                        Ok(events) => {
+                            file.events = compact(events);
+                            file.fingerprint = stamp;
+                        }
+                        // An unreadable archive keeps the rows it carried over.
+                        Err(error) if local_usage::archived_rollout_source(path).is_some() => {
+                            log::warn!("could not reread {}: {error}", path.display());
+                            for event in &mut file.events {
+                                if needs_reprice(event) {
+                                    super::pricing::apply(event);
+                                }
+                            }
+                        }
+                        Err(error) => return Err(error),
+                    }
                 } else {
                     for event in &mut file.events {
                         if needs_reprice(event) {
@@ -242,7 +267,18 @@ impl Cache {
             {
                 continue;
             }
-            let events = compact(scan(&path)?);
+            let events = match scan(&path) {
+                Ok(events) => compact(events),
+                // One damaged archive must not hide the provider's other logs.
+                Err(error) if local_usage::archived_rollout_source(&path).is_some() => {
+                    log::warn!("could not read {}: {error}", path.display());
+                    archived_from
+                        .remove(&path)
+                        .map(|cached| cached.events)
+                        .unwrap_or_default()
+                }
+                Err(error) => return Err(error),
+            };
             self.removed.remove(&path);
             self.dirty.insert(path.clone());
             self.files.insert(
@@ -440,7 +476,7 @@ fn refreshed(provider: &str) -> Result<Arc<Mutex<Cache>>> {
     let mut cache = shared.lock().unwrap_or_else(|e| e.into_inner());
     if cache.checked.is_none_or(|at| at.elapsed() >= TTL) {
         let first = cache.checked.is_none();
-        let files = roots.iter().flat_map(|root| source.files(root)).collect();
+        let files = source.files(&roots);
         let changed = cache.refresh(files, |path| {
             let mut events = Vec::new();
             source.scan(path, &mut events)?;
@@ -1078,4 +1114,47 @@ mod tests {
         assert_eq!(tokens(&Cache::load(&snapshot)), [(a, 7)]);
     }
 
+    #[test]
+    fn archiving_a_codex_rollout_keeps_its_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let usage = serde_json::json!({"input_tokens":100,"output_tokens":10});
+        let rollout = [
+            serde_json::json!({"type":"session_meta","payload":{"id":"thread"}}),
+            serde_json::json!({"type":"turn_context","payload":{"model":"gpt-5","turn_id":"turn"}}),
+            serde_json::json!({"type":"event_msg","timestamp":"2026-09-11T00:00:00Z","payload":{"type":"token_count",
+                "turn_id":"turn","info":{"last_token_usage":usage,"total_token_usage":usage}}}),
+        ]
+        .map(|row| format!("{row}\n"))
+        .concat();
+        let plain = dir.path().join("rollout-a.jsonl");
+        let archive = dir.path().join("rollout-a.jsonl.zst");
+        let scan = |path: &Path| {
+            let mut events = Vec::new();
+            local_usage::scan_codex_file(path, &mut events)?;
+            Ok(events)
+        };
+        let compressed = zstd::stream::encode_all(rollout.as_bytes(), 3).unwrap();
+        for archived_bytes in [
+            compressed.clone(),
+            compressed[..compressed.len() / 2].to_vec(),
+        ] {
+            std::fs::write(&plain, &rollout).unwrap();
+            let _ = std::fs::remove_file(&archive);
+            let mut cache = Cache::default();
+            cache.refresh(vec![plain.clone()], scan).unwrap();
+            let expected = cache.report("daily").unwrap();
+            assert!(expected.contains("\"totalTokens\":110"), "{expected}");
+
+            // Codex compresses the rollout, then removes the plain file.
+            std::fs::write(&archive, &archived_bytes).unwrap();
+            std::fs::remove_file(&plain).unwrap();
+            assert!(cache.refresh(vec![archive.clone()], scan).unwrap());
+            assert_eq!(cache.report("daily").unwrap(), expected);
+            assert_eq!(cache.files.keys().collect::<Vec<_>>(), [&archive]);
+        }
+        // An unreadable archive never seen as a plain file is skipped, not fatal.
+        let mut fresh = Cache::default();
+        assert!(fresh.refresh(vec![archive], scan).unwrap());
+        assert!(fresh.unique_events().is_empty());
+    }
 }
