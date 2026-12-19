@@ -4,6 +4,7 @@
 Network/API errors are fatal (exit 2), never a reason to upload a duplicate.
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import sys
 import time
@@ -66,11 +67,19 @@ def state(platform, version, channel='stable'):
     return 'pending'
 
 
+def overdue(released, now=None):
+    """Launchpad took 35 hours to publish the accepted 2.4.3 upload."""
+    now = now or datetime.now(timezone.utc)
+    return now - datetime.fromisoformat(released.replace('Z', '+00:00')) > timedelta(hours=48)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('platform', choices=['copr', 'ppa'])
     parser.add_argument('version')
     parser.add_argument('--wait', action='store_true')
+    parser.add_argument('--accepted', action='store_true', help='Treat an accepted upload that is still building as success')
+    parser.add_argument('--released', metavar='TIMESTAMP', help='Check once; fail only on a failed build or 48 hours after this time')
     parser.add_argument('--channel', choices=['stable', 'alpha'], default='stable')
     parser.add_argument('--print-version', action='store_true', help='Print the package revision without querying the platform')
     args = parser.parse_args()
@@ -82,7 +91,11 @@ def main():
     while True:
         result = state(args.platform, args.version, args.channel)
         print(f'{args.platform} {args.version}: {result}', flush=True)
-        if result == 'done':
+        if result == 'done' or (args.accepted and result == 'pending'):
+            return 0
+        if args.released and result != 'failed':
+            if overdue(args.released):
+                raise RuntimeError(f'{args.platform} {args.version} is still {result} 48 hours after the release')
             return 0
         if result == 'failed':
             if args.wait:

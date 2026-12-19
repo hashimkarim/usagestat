@@ -122,9 +122,12 @@ Leave `dry_run=true` for a rehearsal. This supports publishing a release made
 before the automation was added, without moving its tag or rebuilding its
 GitHub assets. AUR and Homebrew commit only changed recipes. COPR waits for an
 existing build, or submits a new build if no successful attempt exists. The PPA
-waits for existing uploads and for the resulting binaries to be published;
-already used PPA versions cannot be uploaded again after a failed build. Retry
-that build in Launchpad, or change the Debian package revision deliberately.
+job ends once Launchpad accepts a stable upload, because publishing it can take a
+day or more; the twice-daily `package-publication.yml` check fails if that build failed
+or is still unpublished 48 hours after the release. Alpha uploads wait in the
+job. Already used PPA versions cannot be uploaded again after a failed build.
+Retry that build in Launchpad, or change the Debian package revision
+deliberately.
 
 Production COPR runs also synchronize the homepage and description from
 `packaging/copr/project.json`, including retries of an already published version.

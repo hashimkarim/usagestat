@@ -164,8 +164,12 @@ EOF
       assert_latest
       require_secret PPA_GPG_PRIVATE_KEY
       : "${PPA_GPG_FINGERPRINT:?Set the PPA_GPG_FINGERPRINT repository variable}"
+      # Launchpad accepts an upload within minutes but can take a day or more to publish
+      # it. Stable releases are checked later by package-publication.yml.
+      until=()
+      if [[ "$channel" == stable ]]; then until=(--accepted); fi
       status=0
-      python3 "$script_dir/publication-state.py" ppa "$version" --channel "$channel" || status=$?
+      python3 "$script_dir/publication-state.py" ppa "$version" --channel "$channel" ${until[@]+"${until[@]}"} || status=$?
       if [[ "$status" == 0 ]]; then exit 0; fi
       if [[ "$status" != 1 ]]; then exit "$status"; fi
       export GNUPGHOME
@@ -182,7 +186,7 @@ EOF
       chmod 700 "$GNUPGHOME/sign"
       debsign -p"$GNUPGHOME/sign" -k"$PPA_GPG_FINGERPRINT" "$package_dir/usagestat_${deb_version}_source.changes"
       dput "ppa:hashimkarim/$project" "$package_dir/usagestat_${deb_version}_source.changes"
-      python3 "$script_dir/publication-state.py" ppa "$version" --channel "$channel" --wait
+      python3 "$script_dir/publication-state.py" ppa "$version" --channel "$channel" --wait ${until[@]+"${until[@]}"}
     fi
     ;;
   *) echo "Unknown publishing platform: $platform" >&2; exit 1 ;;

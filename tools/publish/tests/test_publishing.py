@@ -227,6 +227,24 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 publication.state('ppa', '1.0.3')
 
+    def check(self, *args, state):
+        with patch.object(publication, 'state', return_value=state), patch('sys.argv', ['publication-state.py', *args]):
+            return publication.main()
+
+    def test_accepted_upload_ends_the_release_but_a_missing_one_does_not(self):
+        self.assertEqual(self.check('ppa', '1.0.4', '--accepted', state='pending'), 0)
+        self.assertEqual(self.check('ppa', '1.0.4', '--accepted', state='missing'), 1)
+
+    def test_later_check_fails_only_when_overdue_or_failed(self):
+        recent = publication.datetime.now(publication.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        for state in ['pending', 'missing', 'done']:
+            self.assertEqual(self.check('ppa', '1.0.4', '--released', recent, state=state), 0)
+        self.assertEqual(self.check('ppa', '1.0.4', '--released', recent, state='failed'), 1)
+        self.assertEqual(self.check('ppa', '1.0.4', '--released', '2026-01-01T00:00:00Z', state='done'), 0)
+        for state in ['pending', 'missing']:
+            with self.assertRaises(RuntimeError):
+                self.check('ppa', '1.0.4', '--released', '2026-01-01T00:00:00Z', state=state)
+
 
 if __name__ == '__main__':
     unittest.main()

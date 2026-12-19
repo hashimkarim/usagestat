@@ -1,0 +1,28 @@
+name: Package publication check
+
+# Launchpad can take a day or more to publish an accepted upload, so the release
+# does not wait for it. This fails if the build failed, or if the latest stable
+# release is still not published after 48 hours.
+on:
+  schedule:
+    - cron: '43 5,17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ppa:
+    name: Ubuntu PPA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r tag published < <(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,publishedAt --jq '"\(.tagName) \(.publishedAt)"')
+          python3 tools/publish/scripts/publication-state.py ppa "${tag#v}" --released "$published"
