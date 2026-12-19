@@ -21,6 +21,7 @@ jobs:
   test:
     name: Test workspace
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Check tag matches the package version
@@ -91,15 +92,7 @@ jobs:
       - name: Select qualified Rust toolchain
         run: rustup default 1.89.0
 
-      - name: Cache cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git/db/
-            target/${{ matrix.target }}/release
-          key: release-${{ matrix.runner }}-${{ matrix.target }}-rust-1.89.0-static-crt-${{ hashFiles('Cargo.lock') }}
-
+      # No cache: one saved for a tag is never visible to another tag.
       - name: Test the native workspace
         run: cargo test --locked --workspace --target ${{ matrix.target }}
 
@@ -122,6 +115,7 @@ jobs:
   aggregate:
     name: Verify complete release inputs
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: build
     steps:
       - uses: actions/checkout@v4
@@ -221,6 +215,7 @@ jobs:
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [aggregate, npm-test, homebrew-test, windows-installer-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
@@ -257,7 +252,7 @@ jobs:
 
       - name: Create release
         if: steps.release-state.outputs.create == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: target/publish-assets/*
           fail_on_unmatched_files: true
@@ -301,6 +296,7 @@ jobs:
     needs: [release, npm-test]
     if: github.event_name == 'push' && vars.NPM_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     environment: npm
     permissions:
       contents: read

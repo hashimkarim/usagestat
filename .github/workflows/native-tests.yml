@@ -46,13 +46,26 @@ jobs:
           node-version: '24'
       - name: Select the native Rust toolchain
         run: rustup default 1.89.0
+      # Cargo.lock changes with every release because it lists our own versions.
+      # Leave those out, so a release still finds the compiled dependencies.
+      - name: Identify the locked dependencies
+        id: lock
+        shell: python
+        run: |
+          import hashlib, os, re
+          from pathlib import Path
+          lock = Path('Cargo.lock').read_text(encoding='utf-8')
+          lock, own = re.subn(r'(name = "usagestat-[a-z]+"\n)version = "[^"]+"\n', r'\1', lock)
+          assert own, 'workspace packages not found in Cargo.lock'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('hash=' + hashlib.sha256(lock.encode()).hexdigest() + '\n')
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target/${{ matrix.target }}/debug
-          key: native-${{ matrix.runner }}-${{ matrix.target }}-rust-1.89.0-${{ hashFiles('Cargo.lock') }}
+          key: native-${{ matrix.runner }}-${{ matrix.target }}-rust-1.89.0-${{ steps.lock.outputs.hash }}
       - name: Verify Windows PowerShell 5.1 payload guards
         if: runner.os == 'Windows'
         run: python -m unittest discover -s tools/publish/tests -p test_windows_installer.py
