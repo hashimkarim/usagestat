@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
-pub(super) fn files(root: &Path) -> Vec<PathBuf> {
-    let mut out = walk_files(root, &|path| {
+pub(super) fn files(root: &Path, complete: &mut bool) -> Vec<PathBuf> {
+    let mut out = walk_files(root, complete, &|path| {
         path.extension().and_then(|s| s.to_str()) == Some("json")
     });
     out.sort();
@@ -363,7 +363,7 @@ mod tests {
         std::fs::write(dir.path().join("nested/T-b.json"), "{}").unwrap();
         std::fs::write(dir.path().join("T-c.json.tmp"), "{}").unwrap();
         assert_eq!(
-            files(dir.path()),
+            files(dir.path(), &mut true),
             vec![
                 dir.path().join("T-a.json"),
                 dir.path().join("nested/T-b.json")

@@ -1,11 +1,13 @@
 //! Remote hub: usage readings that can leave the machine they were taken on.
 //! `specs/remote-hub/contract.md` owns the formats and rules. Everything here
 //! is pure; the daemon owns tokens, files and HTTP.
+mod clients;
 mod combine;
 mod report;
 
+pub use clients::{Client, Clients, Role};
 pub use combine::{Hub, snapshot};
-pub use report::{CostRow, Machine, MergeError, Reading, Report, Source};
+pub use report::{CostRow, Machine, MergeError, REPORT_SCHEMA, Reading, Report, Source};
 
 use crate::model::ProviderState;
 use crate::{MetricLine, UsageSnapshot};
@@ -203,6 +205,12 @@ impl HubSnapshot {
     /// Ready to serve: without windows that ended, and without one machine's log
     /// totals when the provider's combined costs are shown instead.
     fn served(mut self, now: DateTime<Utc>, has_costs: bool) -> Self {
+        self.state
+            .get_or_insert(if self.source.as_deref() == Some("error") {
+                ProviderState::Failed
+            } else {
+                ProviderState::Ready
+            });
         self.metrics.retain_mut(|metric| {
             if expired(&metric.line, now) {
                 if let MetricLine::Progress { label, .. } = &metric.line {
@@ -335,6 +343,14 @@ mod tests {
         assert_eq!(served.reset_windows, ["Session"]);
         assert_eq!(served.metrics.len(), 3, "billing's own Today line stays");
         assert_eq!(served.provider_id, "claude");
+        let mut old = hub.clone();
+        old.state = None;
+        assert_eq!(
+            old.clone().served(now, false).state,
+            Some(ProviderState::Failed)
+        );
+        old.source = None;
+        assert_eq!(old.served(now, false).state, Some(ProviderState::Ready));
         assert_eq!(hub.served(now, false).metrics.len(), 4);
         let json = serde_json::to_value(&served).unwrap();
         assert_eq!(json["pace"], serde_json::Value::Null);

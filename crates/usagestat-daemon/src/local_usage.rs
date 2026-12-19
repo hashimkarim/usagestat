@@ -338,20 +338,21 @@ impl LocalSource {
     /// directory links inside it are not: they can loop or leave the tree.
     /// A file reached through several roots or links is listed once, under
     /// its first path. Codex lists `X.jsonl.zst` only once `X.jsonl` is gone,
-    /// so a rollout being archived is not counted twice.
-    pub fn files(self, roots: &[PathBuf]) -> Vec<PathBuf> {
+    /// so a rollout being archived is not counted twice. `complete` turns false
+    /// when something under a root could not be listed.
+    pub fn files(self, roots: &[PathBuf], complete: &mut bool) -> Vec<PathBuf> {
         // Each walked path with its physical location. Directory links below a
         // root are not walked, so only the root and file links need resolving.
         let mut all = BTreeMap::new();
         for root in roots {
             let physical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
             let files = match self {
-                Self::Claude => walk_files(root, &|path| has_extension(path, "jsonl")),
-                Self::Codex => walk_files(root, &|path| {
+                Self::Claude => walk_files(root, complete, &|path| has_extension(path, "jsonl")),
+                Self::Codex => walk_files(root, complete, &|path| {
                     has_extension(path, "jsonl") || archived_rollout_source(path).is_some()
                 }),
-                Self::Gemini => gemini_usage::files(root),
-                Self::Amp => amp_usage::files(root),
+                Self::Gemini => gemini_usage::files(root, complete),
+                Self::Amp => amp_usage::files(root, complete),
             };
             for path in files {
                 let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
@@ -388,18 +389,26 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 }
 
 /// Files under `root` that `keep` accepts. `root` itself may be a link; a
-/// directory link below it is skipped, while links to files are kept.
-pub(super) fn walk_files(root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
-    fn walk(dir: &Path, keep: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
-        let Ok(read_dir) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in read_dir.flatten() {
+/// directory link below it is skipped, while links to files are kept. A folder
+/// that exists but cannot be read turns `complete` false.
+pub(super) fn walk_files(
+    root: &Path,
+    complete: &mut bool,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    fn walk(
+        dir: &Path,
+        complete: &mut bool,
+        keep: &dyn Fn(&Path) -> bool,
+        out: &mut Vec<PathBuf>,
+    ) {
+        for entry in list_dir(dir, complete) {
             let path = entry.path();
-            let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
-            if path.is_dir() {
+            let kind = entry.file_type();
+            let link = kind.as_ref().is_ok_and(|kind| kind.is_symlink());
+            if path.is_dir() || kind.is_ok_and(|kind| kind.is_dir()) {
                 if !link {
-                    walk(&path, keep, out);
+                    walk(&path, complete, keep, out);
                 }
             } else if keep(&path) {
                 out.push(path);
@@ -407,8 +416,24 @@ pub(super) fn walk_files(root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathB
         }
     }
     let mut out = Vec::new();
-    walk(root, keep, &mut out);
+    walk(root, complete, keep, &mut out);
     out
+}
+
+/// The entries of a folder. A missing one is empty: the tool has not been used.
+pub(super) fn list_dir(dir: &Path, complete: &mut bool) -> Vec<std::fs::DirEntry> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| {
+                *complete &= entry.is_ok();
+                entry.ok()
+            })
+            .collect(),
+        Err(error) => {
+            *complete &= error.kind() == std::io::ErrorKind::NotFound;
+            Vec::new()
+        }
+    }
 }
 
 pub(super) fn parse_ts(value: Option<&JsonValue>) -> Option<DateTime<Utc>> {
@@ -1005,13 +1030,33 @@ mod source_tests {
 
     fn daily(source: LocalSource, root: &Path) -> Vec<JsonValue> {
         let mut events = Vec::new();
-        for path in source.files(&[root.to_path_buf()]) {
+        for path in source.files(&[root.to_path_buf()], &mut true) {
             source.scan(&path, &mut events).unwrap();
         }
         let report: JsonValue =
             serde_json::from_str(&report(events.iter(), "daily").unwrap()).unwrap();
         assert_eq!(report["source"], "local-transcript-v2");
         report["daily"].as_array().unwrap().clone()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_folder_is_not_a_complete_scan() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("project");
+        std::fs::create_dir(&locked).unwrap();
+        let mut complete = true;
+        let missing = dir.path().join("never-used");
+        LocalSource::Claude.files(&[dir.path().to_path_buf(), missing], &mut complete);
+        assert!(complete, "a tool that was never used has no usage");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root can read everything, so there is nothing to see here as root.
+        if std::fs::read_dir(&locked).is_err() {
+            LocalSource::Claude.files(&[dir.path().to_path_buf()], &mut complete);
+            assert!(!complete);
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
@@ -1105,11 +1150,11 @@ mod source_tests {
 
         let archived = archive(&plain);
         let roots = [dir.path().to_path_buf()];
-        assert_eq!(LocalSource::Codex.files(&roots), [plain.clone()]);
+        assert_eq!(LocalSource::Codex.files(&roots, &mut true), [plain.clone()]);
         assert_eq!(daily(LocalSource::Codex, dir.path()), live);
 
         std::fs::remove_file(&plain).unwrap();
-        assert_eq!(LocalSource::Codex.files(&roots), [archived.clone()]);
+        assert_eq!(LocalSource::Codex.files(&roots, &mut true), [archived.clone()]);
         assert_eq!(daily(LocalSource::Codex, dir.path()), live);
 
         // Without a session header the archive keeps the plain file's session.
@@ -1128,7 +1173,7 @@ mod source_tests {
         assert_eq!(from_archive[0].session_id, from_plain[0].session_id);
         // Claude has no archive format.
         std::fs::remove_file(&plain).unwrap();
-        assert!(LocalSource::Claude.files(&roots).is_empty());
+        assert!(LocalSource::Claude.files(&roots, &mut true).is_empty());
     }
 
     #[test]
@@ -1169,10 +1214,10 @@ mod source_tests {
         let linked_root = dir.path().join("linked");
         symlink(&real, &linked_root).unwrap();
 
-        let files = LocalSource::Claude.files(&[linked_root.clone()]);
+        let files = LocalSource::Claude.files(&[linked_root.clone()], &mut true);
         assert_eq!(files, [linked_root.join("alias.jsonl")]);
         // The same tree reached through two roots is still one file.
-        let both = LocalSource::Claude.files(&[real.clone(), linked_root]);
+        let both = LocalSource::Claude.files(&[real.clone(), linked_root], &mut true);
         assert_eq!(both.len(), 1);
         assert_eq!(
             std::fs::canonicalize(&both[0]).unwrap(),

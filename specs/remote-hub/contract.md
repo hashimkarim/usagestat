@@ -73,6 +73,11 @@ Differences from the local `UsageSnapshot`:
   `resetWindows` lists their labels so a client can say it is waiting for a new
   reading. Clients apply the same rule to data they hold while offline.
 
+- `state` is always present. A reading from before states existed gets `failed` if its
+  `source` is `error`, otherwise `ready`. `no-data` and `unsupported` are neutral
+  messages, not errors. Clients still accept a missing or unknown `state`, as
+  `ready`, rather than reject the document.
+
 `snapshot.providerId` is always the base ID, equal to the entry's `providerId`,
 even when the reporting machine configured several instances. Clients identify an
 entry only by `key`.

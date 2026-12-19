@@ -118,6 +118,11 @@ pub fn control_key_file() -> Result<PathBuf, PathError> {
     Ok(private_state_dir()?.join("daemon-control-key"))
 }
 
+/// Names, roles and token hashes of the clients of this machine's hub.
+pub fn hub_clients_file() -> Result<PathBuf, PathError> {
+    Ok(private_state_dir()?.join("hub-clients.json"))
+}
+
 pub fn cache_file() -> Result<PathBuf, PathError> {
     Ok(data_dir()?.join("snapshots.json"))
 }

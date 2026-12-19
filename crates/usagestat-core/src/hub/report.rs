@@ -190,6 +190,14 @@ impl Machine {
         }
     }
 
+    /// The current Unix time in milliseconds, or one more than the last report's
+    /// if the clock has not moved past it.
+    pub fn next_sequence(&self, now: DateTime<Utc>) -> u64 {
+        u64::try_from(now.timestamp_millis())
+            .unwrap_or_default()
+            .max(self.sequence + 1)
+    }
+
     /// Replace what is held for this machine. A repeat of the current report
     /// changes nothing but the time it was last heard from.
     pub fn merge(&mut self, report: Report, now: DateTime<Utc>) -> Result<(), MergeError> {

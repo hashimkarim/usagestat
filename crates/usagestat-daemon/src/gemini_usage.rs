@@ -1,7 +1,7 @@
 //! Gemini CLI chat logs: `<tmp>/<project>/chats/**/*.jsonl` (current) and
 //! legacy whole-document `*.json`. Only token, model, timestamp and session
 //! metadata are read; message content is never retained.
-use super::local_usage::{LocalUsageEvent, parse_ts, walk_files};
+use super::local_usage::{LocalUsageEvent, list_dir, parse_ts, walk_files};
 use super::pricing;
 use anyhow::Result;
 use serde::Deserialize;
@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 /// Session files under each project's `chats` directory, including nested
 /// subagent sessions. A legacy `X.json` is dropped when Gemini CLI has
 /// migrated it to `X.jsonl` (resume copies every message, keeping the original).
-pub(super) fn files(root: &Path) -> Vec<PathBuf> {
+pub(super) fn files(root: &Path, complete: &mut bool) -> Vec<PathBuf> {
     let mut out = BTreeSet::new();
-    let Ok(projects) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    for project in projects.flatten() {
-        out.extend(walk_files(&project.path().join("chats"), &|path| {
+    for project in list_dir(root, complete) {
+        // A plain file beside the project folders holds no chats.
+        if !project.path().is_dir() {
+            continue;
+        }
+        out.extend(walk_files(&project.path().join("chats"), complete, &|path| {
             matches!(
                 path.extension().and_then(|s| s.to_str()),
                 Some("json" | "jsonl")
@@ -331,7 +332,7 @@ mod tests {
         write(&chats.join("parent-session/sub.jsonl"), &[], "");
         std::fs::write(dir.path().join(&hash).join("logs.json"), "[]").unwrap();
         std::fs::write(chats.join("notes.txt"), "x").unwrap();
-        let found = files(dir.path());
+        let found = files(dir.path(), &mut true);
         assert_eq!(
             found,
             vec![

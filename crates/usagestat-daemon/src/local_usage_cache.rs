@@ -12,7 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
-use usagestat_core::{paths, usage_daily};
+use usagestat_core::{hub, paths, usage_daily};
 
 // v9 resolves unknown Codex models from later metadata for the same turn.
 // 10: rows compact per hour (was per 5h block) for hour-of-day reports.
@@ -44,6 +44,9 @@ fn fingerprint(path: &Path) -> Result<Fingerprint> {
 struct CachedFile {
     fingerprint: Fingerprint,
     events: Vec<LocalUsageEvent>,
+    /// The file could not be read, so `events` may be missing some.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    damaged: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -269,11 +272,13 @@ impl Cache {
             {
                 continue;
             }
+            let mut damaged = false;
             let events = match scan(&path) {
                 Ok(events) => compact(events),
                 // One damaged archive must not hide the provider's other logs.
                 Err(error) if local_usage::archived_rollout_source(&path).is_some() => {
                     log::warn!("could not read {}: {error}", path.display());
+                    damaged = true;
                     archived_from
                         .remove(&path)
                         .map(|cached| cached.events)
@@ -288,6 +293,7 @@ impl Cache {
                 CachedFile {
                     fingerprint: stamp,
                     events,
+                    damaged,
                 },
             );
             changed = true;
@@ -478,12 +484,21 @@ fn refreshed(provider: &str) -> Result<Arc<Mutex<Cache>>> {
     let mut cache = shared.lock().unwrap_or_else(|e| e.into_inner());
     if cache.checked.is_none_or(|at| at.elapsed() >= TTL) {
         let first = cache.checked.is_none();
-        let files = source.files(&roots);
-        let changed = cache.refresh(files, |path| {
+        // Until this scan succeeds, the totals are a lower bound.
+        let mut complete = true;
+        let files = source.files(&roots, &mut complete);
+        let refreshed = cache.refresh(files, |path| {
             let mut events = Vec::new();
             source.scan(path, &mut events)?;
             Ok(events)
-        })?;
+        });
+        let changed = match refreshed {
+            Ok(changed) => changed,
+            Err(error) => {
+                update_source(provider, |source| source.complete = false);
+                return Err(error);
+            }
+        };
         if changed {
             // Persist only token/cost metadata, never conversation contents.
             if let Err(error) = cache.persist(&cache_path) {
@@ -502,7 +517,11 @@ fn refreshed(provider: &str) -> Result<Arc<Mutex<Cache>>> {
         if changed || stale {
             let rows = cache.local_daily(today);
             publish_local_daily(provider, LocalDaily { roots, day: today, rows });
+            let daily = cache.hub_daily();
+            update_source(provider, |source| source.daily = daily);
         }
+        let complete = complete && !cache.recently_damaged();
+        update_source(provider, |source| source.complete = complete);
     }
     drop(cache);
     Ok(shared)
@@ -511,6 +530,8 @@ fn refreshed(provider: &str) -> Result<Arc<Mutex<Cache>>> {
 /// Days of local-time history kept ready for plugin probes: today plus the
 /// previous 30, with a few spare for a probe that straddles midnight.
 const LOCAL_DAILY_DAYS: i64 = 33;
+/// The hub shows 30 UTC days; the margin covers a day change between scans.
+const HUB_DAYS: i64 = 32;
 
 /// Recent per-day usage in the daemon's local time zone, published after each
 /// refresh. Plugin probes read it without scanning logs or waiting for the
@@ -542,7 +563,71 @@ fn publish_local_daily(provider: &str, daily: LocalDaily) {
         .insert(provider.to_string(), Arc::new(daily));
 }
 
+/// The last scan of each source as the hub sends it, in UTC days. Read without
+/// scanning logs or waiting for the cache lock.
+fn source_slots() -> std::sync::MutexGuard<'static, HashMap<String, hub::Source>> {
+    static SLOTS: OnceLock<Mutex<HashMap<String, hub::Source>>> = OnceLock::new();
+    SLOTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// What a source's logs are known to hold. Not `complete` before the first scan.
+pub(super) fn hub_source(provider: &str) -> hub::Source {
+    source_slots()
+        .get(provider)
+        .cloned()
+        .unwrap_or_else(|| hub::Source {
+            provider_id: provider.to_string(),
+            complete: false,
+            daily: Vec::new(),
+        })
+}
+
+fn update_source(provider: &str, update: impl FnOnce(&mut hub::Source)) {
+    let mut source = hub_source(provider);
+    update(&mut source);
+    source_slots().insert(provider.to_string(), source);
+}
+
 impl Cache {
+    /// A log that could not be read and may hold usage the hub still shows.
+    fn recently_damaged(&self) -> bool {
+        let oldest = SystemTime::now() - Duration::from_secs(HUB_DAYS as u64 * 86_400);
+        self.files
+            .values()
+            .any(|file| file.damaged && file.fingerprint.modified >= oldest)
+    }
+
+    fn hub_daily(&mut self) -> Vec<hub::CostRow> {
+        let first = chrono::Utc::now().date_naive() - chrono::Duration::days(HUB_DAYS);
+        let events = self.unique_events();
+        local_usage::aggregate_usage(
+            events
+                .into_iter()
+                .filter(|event| event.ts.date_naive() >= first),
+            local_usage::Bucket::Day,
+        )
+        .into_iter()
+        .filter_map(|row| {
+            let usage = &row.usage;
+            Some(hub::CostRow {
+                date: row.date.parse().ok()?,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_read_tokens: usage.cache_read_tokens,
+                cache_creation_tokens: usage.cache_creation_tokens,
+                reasoning_output_tokens: usage.reasoning_output_tokens,
+                total_tokens: usage.total_tokens,
+                total_cost: usage.cost_usd,
+                tokens_known: usage.tokens_known,
+                cost_known: usage.cost_known,
+            })
+        })
+        .collect()
+    }
+
     fn local_daily(&mut self, today: chrono::NaiveDate) -> Vec<serde_json::Value> {
         use chrono::TimeZone;
         let first_day = today - chrono::Duration::days(LOCAL_DAILY_DAYS);
@@ -680,6 +765,7 @@ mod tests {
                     ),
                     ..Default::default()
                 }],
+                damaged: false,
             },
         );
         assert!(
@@ -740,6 +826,7 @@ mod tests {
                 CachedFile {
                     fingerprint: fingerprint(path).unwrap(),
                     events: vec![event],
+                    damaged: false,
                 },
             );
         }
@@ -792,6 +879,7 @@ mod tests {
                     codex_identity: Some(identity),
                     ..Default::default()
                 }],
+                damaged: false,
             },
         );
         assert!(
@@ -844,6 +932,7 @@ mod tests {
                         input_tokens: 100,
                         ..Default::default()
                     }],
+                    damaged: false,
                 },
             );
         }
@@ -1026,6 +1115,7 @@ mod tests {
                     event(at(1, 12), "unknown", None),
                     event(at(LOCAL_DAILY_DAYS + 2, 12), "priced", Some(5.0)),
                 ],
+                damaged: false,
             },
         );
         let rows = cache.local_daily(today);
@@ -1188,6 +1278,7 @@ mod tests {
             CachedFile {
                 fingerprint: fingerprint(&archive).unwrap(),
                 events: vec![row(true), row(false)],
+                damaged: false,
             },
         );
         let scan = |path: &Path| {

@@ -31,6 +31,7 @@ mod gemini_usage;
 mod history;
 mod hooks;
 mod http_request;
+mod hub;
 mod icon_catalog;
 mod local_usage;
 mod local_usage_cache;
@@ -92,6 +93,7 @@ struct AppState {
     status: status_monitor::StatusMonitor,
     /// `[sync]` from the last loaded config; `/v1/machines` reads it.
     sync: Option<usagestat_core::sync::SyncConfig>,
+    hub: Option<Arc<hub::HubApi>>,
 }
 
 fn main() -> Result<()> {
@@ -184,6 +186,7 @@ fn main() -> Result<()> {
         settings: None,
         status: status_monitor::StatusMonitor::default(),
         sync: config.sync.clone(),
+        hub: None,
     }));
     let refresh_flag = Arc::new(AtomicBool::new(false));
 
@@ -204,6 +207,11 @@ fn main() -> Result<()> {
                 listener.local_addr()?,
             )?));
     }
+    state.lock().expect("app state poisoned").hub = Some(Arc::new(hub::HubApi::new(
+        paths::hub_clients_file()?,
+        paths::data_dir()?.join("hub"),
+        listener.local_addr()?.ip().is_loopback(),
+    )));
     let ingestion_worker = run_usage
         .as_ref()
         .map(|api| api.start(Arc::clone(&shutdown)));
@@ -284,17 +292,7 @@ fn main() -> Result<()> {
 fn start_usage_summarizer(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
     thread::spawn(move || {
         while !shutdown.load(Ordering::Relaxed) {
-            let providers: Vec<_> = state
-                .lock()
-                .expect("app state poisoned")
-                .providers
-                .iter()
-                .filter(|provider| {
-                    provider.enabled
-                        && local_usage::LocalSource::from_provider_id(&provider.id).is_some()
-                })
-                .map(|provider| provider.id.clone())
-                .collect();
+            let providers = hub::log_sources(&state.lock().expect("app state poisoned"));
             for provider in &providers {
                 if shutdown.load(Ordering::Relaxed) {
                     return;
@@ -434,6 +432,11 @@ fn start_poller(
                 }
             }
 
+            let hub = state.lock().expect("app state poisoned").hub.clone();
+            if let Some(hub) = hub {
+                hub.record_own(&state);
+            }
+
             // Off unless [sync] names a shared folder.
             sync_publisher.tick(config.sync.as_ref());
 
@@ -526,6 +529,7 @@ fn serve(
     listener.set_nonblocking(true)?;
     log::info!("listening on http://{}", listener.local_addr()?);
     let connections = Arc::new(AtomicUsize::new(0));
+    let hub = state.lock().expect("app state poisoned").hub.clone();
 
     while !shutdown.load(Ordering::SeqCst) {
         let state = Arc::clone(&state);
@@ -534,7 +538,8 @@ fn serve(
         let run_usage = run_usage.clone();
         match listener.accept() {
             Ok((mut stream, _)) => {
-                let lease = if run_usage.is_some() {
+                let remote = run_usage.is_some() || hub.as_ref().is_some_and(|hub| hub.enabled());
+                let lease = if remote {
                     if connections
                         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                             (value < 128).then_some(value + 1)
@@ -596,6 +601,13 @@ fn handle_connection(
                 |api| api.route(&request),
             )
         }
+        Ok(request) if hub::HubApi::handles(&request.path) => {
+            let api = state.lock().expect("app state poisoned").hub.clone();
+            api.map_or_else(
+                || hub::error(404, "hub_disabled"),
+                |api| api.route(&request, &state),
+            )
+        }
         Ok(request) if settings::SettingsApi::handles(&request.path) => {
             let api = state.lock().expect("app state poisoned").settings.clone();
             api.map_or_else(
@@ -631,6 +643,9 @@ fn handle_connection(
                         &refresh_flag,
                     )
                 })
+        }
+        Err(rejected) if rejected.path.as_deref().is_some_and(hub::HubApi::handles) => {
+            hub::error(400, "invalid_request")
         }
         Err(_) => response_json(400, "Bad Request", r#"{"error":"invalid_request"}"#),
     };

@@ -455,7 +455,7 @@ fn deliver(
     }
     Ok(())
 }
-fn response(status: u16, body: serde_json::Value) -> String {
+pub fn response(status: u16, body: serde_json::Value) -> String {
     let body = body.to_string();
     let reason = match status {
         200 => "OK",

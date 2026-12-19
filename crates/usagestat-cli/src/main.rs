@@ -4,6 +4,7 @@ mod daemon;
 mod dashboard;
 mod doctor;
 mod history;
+mod hub;
 mod local_usage;
 mod mcp;
 mod project;
@@ -14,7 +15,7 @@ mod whatif;
 
 use anyhow::{Context, Result};
 use chrono::{Local, Utc};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::ffi::OsString;
 use std::fs;
@@ -181,6 +182,11 @@ enum Command {
         /// Daemon address (defaults to the managed service address, then 127.0.0.1:6736)
         #[arg(long, value_name = "ADDRESS:PORT")]
         bind: Option<std::net::SocketAddr>,
+    },
+    /// Show this machine's usage on other computers
+    Hub {
+        #[command(subcommand)]
+        command: hub::HubCommand,
     },
     /// Manage the optional per-user daemon and startup at login
     Daemon {
@@ -630,6 +636,9 @@ fn run_cli() -> Result<()> {
     if let Some(Command::Dashboard { url, bind }) = &cli.command {
         return dashboard::run(*url, *bind, json);
     }
+    if let Some(Command::Hub { command }) = &cli.command {
+        return hub::run(command);
+    }
     if let Some(Command::Daemon { command }) = &cli.command {
         return daemon::run(command, cli.config.as_deref(), &cli.plugin_dirs, json);
     }
@@ -660,6 +669,7 @@ fn run_cli() -> Result<()> {
     }) {
         Command::Doctor
         | Command::Daemon { .. }
+        | Command::Hub { .. }
         | Command::Dashboard { .. }
         | Command::Statusline { .. }
         | Command::Sessions { .. }
@@ -908,35 +918,10 @@ fn effective_args() -> Vec<OsString> {
         return args;
     }
 
+    let cli = Cli::command();
     let has_command = args.iter().skip(1).any(|arg| {
-        arg.to_str().is_some_and(|s| {
-            matches!(
-                s,
-                "usage"
-                    | "daemon"
-                    | "dashboard"
-                    | "statusline"
-                    | "project"
-                    | "sessions"
-                    | "whatif"
-                    | "mcp"
-                    | "top"
-                    | "doctor"
-                    | "capabilities"
-                    | "list"
-                    | "probe"
-                    | "status"
-                    | "cost"
-                    | "export"
-                    | "plugin"
-                    | "config"
-                    | "cache"
-                    | "auth"
-                    | "test"
-                    | "hooks"
-                    | "help"
-            )
-        })
+        arg.to_str()
+            .is_some_and(|s| s == "help" || cli.find_subcommand(s).is_some())
     });
     if has_command {
         return args;

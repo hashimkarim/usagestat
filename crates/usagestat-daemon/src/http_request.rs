@@ -28,7 +28,23 @@ impl Request {
     }
 }
 
-pub fn read_request(reader: impl Read) -> io::Result<Request> {
+/// A request that could not be read, with the route it named if that much was.
+#[derive(Debug)]
+pub struct Rejected {
+    pub path: Option<String>,
+}
+
+pub fn read_request(reader: impl Read) -> Result<Request, Rejected> {
+    let mut path = None;
+    read(reader, &mut path).map_err(|_| Rejected { path })
+}
+
+fn route_path(target: &str) -> &str {
+    let path = target.split('?').next().unwrap_or("/").trim_end_matches('/');
+    if path.is_empty() { "/" } else { path }
+}
+
+fn read(reader: impl Read, route: &mut Option<String>) -> io::Result<Request> {
     let mut reader = BufReader::new(reader.take(MAX_HEADER_BYTES + MAX_BODY_BYTES));
     let mut lines = Vec::new();
     let mut header_bytes = 0;
@@ -43,6 +59,9 @@ pub fn read_request(reader: impl Read) -> io::Result<Request> {
             ));
         }
         line.truncate(line.len() - 2);
+        if lines.is_empty() {
+            *route = line.split_whitespace().nth(1).map(|t| route_path(t).into());
+        }
         if line.is_empty() {
             break;
         }
@@ -59,7 +78,6 @@ pub fn read_request(reader: impl Read) -> io::Result<Request> {
     {
         return Err(invalid());
     }
-    let path = parts[1].split('?').next().unwrap().trim_end_matches('/');
     let mut headers = Vec::new();
     for line in lines {
         let (key, value) = line.split_once(':').ok_or_else(invalid)?;
@@ -103,11 +121,7 @@ pub fn read_request(reader: impl Read) -> io::Result<Request> {
     reader.read_exact(&mut body)?;
     Ok(Request {
         method: parts[0].to_string(),
-        path: if path.is_empty() {
-            "/".to_string()
-        } else {
-            path.to_string()
-        },
+        path: route_path(parts[1]).to_string(),
         headers,
         body,
         query: parts[1]
