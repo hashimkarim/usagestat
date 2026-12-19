@@ -116,7 +116,7 @@ usagestat hub token list
 usagestat hub token remove laptop
 ```
 
-The token stops working with the next request. Removing a machine's token also
+The token stops working with the next request. Without any token left, the hub is off. Removing a machine's token also
 deletes everything it reported.
 
 ## Problems

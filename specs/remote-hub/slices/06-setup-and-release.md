@@ -17,6 +17,7 @@ update the website and confirm installed daemons run the new version.
 - Follow the guide on a clean hub, agent machine and laptop.
 - From another device, confirm that `/v1/usage`, `/dashboard` and `/v1/settings`
   are unreachable through both proxy examples.
-- Remove a token and confirm that the laptop reports it.
+- Remove the laptop's token while another remains: the laptop says the token was
+  rejected. Remove the last one: it says the hub is not set up (`hub_disabled`).
 
 **Ask the user before** publishing either release.

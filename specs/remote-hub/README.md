@@ -25,10 +25,11 @@ lets the bar be built before the hub exists.
 Status, 2026-12-19: specified and revised after a debate between two reviewers
 (GPT-6.3 Astra and Gemini Neon). The user approved implementation, with the
 decisions below, on the same day. Slices 1, 2, 4 and 5 are built, and
-the guide of slice 6 is written (`docs/remote-hub.md`). Slice 3 belongs to the
-`usagestat-bar` repository.
+the guide of slice 6 is written (`docs/remote-hub.md`). Slice 3 is committed
+locally in `usagestat-bar`, on branch `t3/implement-remote-hub-bar` at `085c68e`; its
+agent reports its tests passing, and they have not been run again from here.
 
-Still to do: the one-hour disk comparison of slice 4 against a real log folder, the
+Still to do: the bar in a third-party panel and on a second computer over HTTPS, the one-hour disk comparison of slice 4 against a real log folder, the
 Tailscale example on a real tailnet (the Caddy one was run in a container), and the
 releases, which need the user's approval.
 Update this section before ending your pass.
