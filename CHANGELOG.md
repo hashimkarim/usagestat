@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 - 2026-12-19
+
+- The dashboard has a Projects tab: cost for every project across Claude Code, Codex, Gemini CLI and Amp, with a weekly activity strip, the last 7 days and when it was last used. Open a project for its cost by day, by weekday and hour, and by model; choose a day to see it hour by hour. Search, filter by this week, quiet or dormant, and cover 30 days to all time. Days and hours are in the browser's time zone, and amounts are API-rate estimates.
+- `GET /v1/local-usage/<source>/project-hours` returns the cost and tokens behind it by UTC hour, project and model.
+
 ## 2.4.4 - 2026-12-19
 
 - `usagestat usage` no longer runs ccusage for Claude and Codex, which reread every session log on each call (about 27 GB per refresh with 26 GB of logs) because ccusage reads the whole history whatever `--since` says. The CLI now asks the running daemon for local totals through the new `GET /v1/local-usage/<provider>/recent`. Without a daemon, quotas still show and local totals are left out. A log root the daemon does not summarize still uses ccusage.
