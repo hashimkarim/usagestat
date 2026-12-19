@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/publish/scripts'))
-from npm_publish import validate, existing_matches, publication_state, version_order, check_default_tag, registry_package
+from npm_publish import validate, existing_matches, publication_state, version_order, check_default_tag, registry_package, run
 from npm_packages import dist_tag
 
 class NpmPublicationTests(unittest.TestCase):
@@ -40,6 +40,24 @@ class NpmPublicationTests(unittest.TestCase):
             check_default_tag(stable, first, version, 'alpha')
         with self.assertRaises(ValueError):
             check_default_tag(None, published, version, 'alpha')
+
+    def test_every_platform_is_visible_before_the_main_package_is_uploaded(self):
+        settings = json.loads((ROOT / 'npm/distribution.json').read_text())
+        names = [settings['platformPrefix'] + 'a', settings['platformPrefix'] + 'b', settings['name']]
+        events = []
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'plan.json'
+            manifest.write_text(json.dumps({'version': '1.2.3', 'distTag': 'latest'}))
+            packages = [{'name': name, 'tarball': name.split('/')[-1]} for name in names]
+            with patch('npm_publish.validate', return_value=packages), \
+                    patch('npm_publish.registry_package', return_value=None), \
+                    patch('npm_publish.check_default_tag'), \
+                    patch('npm_publish.npm_command', return_value=['npm']), \
+                    patch('npm_publish.subprocess.run', side_effect=lambda command, **_: events.append(('upload', Path(command[2]).name))), \
+                    patch('npm_publish.wait_for_publication', side_effect=lambda registry, package, *_: events.append(('visible', package['tarball']))):
+                run(manifest, True)
+        a, b, main = [package['tarball'] for package in packages]
+        self.assertEqual(events, [('upload', a), ('upload', b), ('visible', a), ('visible', b), ('upload', main), ('visible', main)])
 
     def test_alpha_has_an_explicit_dist_tag(self):
         self.assertEqual(dist_tag('2.0.0-alpha.1', 'prerelease'), 'alpha')

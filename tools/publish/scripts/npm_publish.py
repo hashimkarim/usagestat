@@ -141,16 +141,22 @@ def run(manifest: Path, publish: bool, bootstrap: bool = False) -> None:
         print(json.dumps({'version': plan['version'], 'distTag': plan['distTag'], 'publicationEnabled': settings['publicationEnabled'],
             'packages': [{'name': p['name'], 'state': 'identical' if states[p['name']] else 'missing'} for p in packages]}, indent=2))
         return
-    for package in packages:
+    def upload(package):
         if not states[package['name']]:
-            # Each platform is verified before uploading the main package.
             # npm trusted publishing authenticates publish, not dist-tag edits;
             # set the final tag atomically in publish instead of a later edit.
             subprocess.run([*npm_command(), 'publish', str((manifest.parent / package['tarball']).resolve()),
                 '--access', 'public', '--tag', plan['distTag'], '--ignore-scripts',
                 *([] if bootstrap else ['--provenance']), '--registry', registry], check=True)
+    def verify(package):
         document = wait_for_publication(registry, package, plan['version'], plan['distTag'])
         check_default_tag(before[package['name']], document, plan['version'], plan['distTag'])
+    # Every platform is verified before uploading the main package. The registry
+    # can take minutes to show each one, so upload them all before waiting.
+    for package in packages[:-1]: upload(package)
+    for package in packages[:-1]: verify(package)
+    upload(packages[-1])
+    verify(packages[-1])
     print('Verified all exact-version native payloads and published platform packages before the main package.')
 
 if __name__ == '__main__':
