@@ -3,10 +3,12 @@
 //! is pure; the daemon owns tokens, files and HTTP.
 mod clients;
 mod combine;
+mod connection;
 mod report;
 
 pub use clients::{Client, Clients, Role};
 pub use combine::{Hub, snapshot};
+pub use connection::{Connection, ConnectionStatus, base_url};
 pub use report::{CostRow, Machine, MergeError, REPORT_SCHEMA, Reading, Report, Source};
 
 use crate::model::ProviderState;

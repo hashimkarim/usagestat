@@ -322,7 +322,20 @@ fn a_final_report_keeps_costs_and_removes_readings() {
         vec![source(true, &[("18", 2.0)])],
     );
     last.is_final = true;
-    agent.merge(last, at("18T13:00:00")).unwrap();
+    agent
+        .receive(last.clone(), "old", at("18T13:00:00"))
+        .unwrap();
+    agent.receive(last, "old", at("18T13:00:01")).unwrap();
+    assert_eq!(
+        agent.receive(report(3, vec![], vec![]), "old", now()),
+        Err(MergeError::SignedOff)
+    );
+    let mut back = agent.clone();
+    back.receive(report(3, vec![], vec![]), "new", now())
+        .unwrap();
+    assert!(!back.is_final);
+    back.receive(report(4, vec![], vec![]), "old", now())
+        .expect("only the sign-off disables a token here");
     let document = document(&[agent], now());
     assert!(document["providers"].as_array().unwrap().is_empty());
     assert_eq!(document["costs"]["claude"]["totals"]["totalCost"], 2.0);
@@ -348,6 +361,47 @@ fn a_clock_running_ahead_does_not_win_forever() {
         document["providers"][0]["snapshot"]["metrics"][0]["used"],
         2.0
     );
+}
+
+#[test]
+fn machine_order_does_not_matter_and_keys_stay_when_machines_leave() {
+    let all = [
+        machine(
+            "hub",
+            "19T16:30:00",
+            vec![reading("aaaaaaaa", key("a"), 1.0, "19T16:27:00")],
+            vec![source(true, &[("19", 1.0)])],
+        ),
+        machine(
+            "agent-1",
+            "19T16:29:00",
+            // The same moment as the hub's reading, so only a fixed rule decides.
+            vec![
+                reading("bbbbbbbb", key("a"), 2.0, "19T16:27:00"),
+                reading("cccccccc", key("b"), 3.0, "19T16:27:00"),
+            ],
+            vec![source(true, &[("18", 2.0)])],
+        ),
+        machine(
+            "agent-2",
+            "19T16:28:00",
+            vec![reading("dddddddd", None, 4.0, "19T16:27:00")],
+            vec![source(false, &[("19", 4.0)])],
+        ),
+    ];
+    let first = document(&all, now());
+    for order in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        assert_eq!(document(&order.map(|i| all[i].clone()), now()), first);
+    }
+    let keys = |document: &Value| -> Vec<String> {
+        let entries = document["providers"].as_array().unwrap();
+        let keys = entries.iter().map(|e| e["key"].to_string());
+        keys.collect()
+    };
+    let before = keys(&first);
+    let after = keys(&document(&all[1..], now()));
+    assert_eq!(before.len(), 3);
+    assert!(after.len() == 3 && after.iter().all(|key| before.contains(key)));
 }
 
 #[test]

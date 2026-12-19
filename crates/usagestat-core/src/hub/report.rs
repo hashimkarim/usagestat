@@ -155,6 +155,8 @@ impl Report {
 pub enum MergeError {
     /// The hub already has a newer report from this machine.
     Old,
+    /// This token sent its machine's last report.
+    SignedOff,
 }
 
 /// An instance's newest reading and, separately, its newest one with limits, so
@@ -174,6 +176,9 @@ pub struct Machine {
     pub last_report_at: DateTime<Utc>,
     #[serde(default, rename = "final")]
     pub is_final: bool,
+    /// `Client::token_id` of the token that signed this machine off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    final_token: Option<String>,
     pub(super) readings: Vec<Kept>,
     pub(super) sources: Vec<Source>,
 }
@@ -185,6 +190,7 @@ impl Machine {
             sequence: 0,
             last_report_at: now,
             is_final: false,
+            final_token: None,
             readings: Vec::new(),
             sources: Vec::new(),
         }
@@ -196,6 +202,22 @@ impl Machine {
         u64::try_from(now.timestamp_millis())
             .unwrap_or_default()
             .max(self.sequence + 1)
+    }
+
+    /// Accept a report sent with this token.
+    pub fn receive(
+        &mut self,
+        report: Report,
+        token_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), MergeError> {
+        let repeat = report.is_final && report.sequence == self.sequence;
+        if self.final_token.as_deref() == Some(token_id) && !repeat {
+            return Err(MergeError::SignedOff);
+        }
+        self.merge(report, now)?;
+        self.final_token = self.is_final.then(|| token_id.to_string());
+        Ok(())
     }
 
     /// Replace what is held for this machine. A repeat of the current report
@@ -255,10 +277,6 @@ impl Machine {
                 source
             })
             .collect();
-        // Signing off needs no last look at the logs.
-        if report.is_final && self.sources.is_empty() {
-            self.sources = earlier;
-        }
         Ok(())
     }
 }

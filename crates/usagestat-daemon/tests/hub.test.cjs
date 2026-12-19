@@ -24,7 +24,7 @@ const plugin=`globalThis.__usagestat_plugin={probe(ctx){
   return{plan:s.plan,lines:[ctx.line.progress({label:'Weekly',used:Number(s.used),limit:100,format:{kind:'percent'},resetsAt:'2099-01-01T00:00:00Z'}),today]};
 }};`;
 
-async function daemon(t,{bind='127.0.0.1'}={}){
+async function daemon(t,{bind='127.0.0.1',sources=[['work','fixture-person-1','Max',42],['home','fixture-person-2','Pro',7]]}={}){
   assert.ok(fs.existsSync(binary),'Build the daemon before running hub tests');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'usagestat-hub-test-'));
   const at=(...names)=>path.join(dir,...names);
@@ -32,7 +32,7 @@ async function daemon(t,{bind='127.0.0.1'}={}){
   fs.writeFileSync(at('plugins/claude/plugin.json'),JSON.stringify({id:'claude',name:'Claude',entry:'plugin.js',enabledByDefault:true,supportedModes:['api'],autoMode:'api'}));
   fs.writeFileSync(at('plugins/claude/plugin.js'),plugin);
   const source=(id,person,plan,used)=>`[[providers]]\nid = "claude"\ninstanceId = "${id}"\nenabled = true\nsource = "api"\n[providers.settings]\nperson = "${person}"\nplan = "${plan}"\nused = ${used}\nfailFile = ${JSON.stringify(at('fail'))}\n`;
-  fs.writeFileSync(at('config.toml'),'refreshSec = 3600\n[sync]\nmachine = "fixture-hub"\n'+source('work','fixture-person-1','Max',42)+source('home','fixture-person-2','Pro',7));
+  fs.writeFileSync(at('config.toml'),'refreshSec = 3600\n[sync]\nmachine = "fixture-hub"\n'+sources.map(args=>source(...args)).join(''));
   const usage={input_tokens:1000000,output_tokens:0,cache_read_input_tokens:0,cache_creation_input_tokens:0};
   fs.writeFileSync(at('claude/projects/app/session.jsonl'),JSON.stringify({type:'assistant',timestamp:day(0)+'T00:00:01Z',sessionId:'s',requestId:'r',message:{id:'m',model:'claude-haiku-5-5',usage}})+'\n');
   const allocate=net.createServer();allocate.listen(0,'127.0.0.1');await once(allocate,'listening');
@@ -42,15 +42,17 @@ async function daemon(t,{bind='127.0.0.1'}={}){
     child=spawn(binary,['--bind',`${bind}:${port}`,'--config',at('config.toml'),'--plugin-dir',at('plugins')],{cwd:dir,stdio:['ignore','ignore','pipe'],
       env:{PATH:process.env.PATH,HOME:dir,USERPROFILE:dir,...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),CLAUDE_CONFIG_DIR:at('claude'),USAGESTAT_CONFIG_DIR:at('config'),USAGESTAT_DATA_DIR:at('data')}});
     child.stderr.resume();
-    await until(async()=>{try{return(await(await fetch(base+'/v1/usage')).json()).length===2;}catch{return false;}});
+    await until(async()=>{try{return(await(await fetch(base+'/v1/usage')).json()).length===sources.length;}catch{return false;}});
   };
   const stop=async()=>{if(child&&child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGTERM');await exited;}};
   t.after(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true});});
   const clients=entries=>fs.writeFileSync(at('config/hub-clients.json'),JSON.stringify({clients:Object.entries(entries).map(([token,[name,role]])=>
     ({name,role,addedAt:'2026-12-19T00:00:00Z',tokenHash:crypto.createHash('sha256').update(token).digest('hex')}))}),{mode:0o600});
+  const connect=(hub,token,extra)=>fs.writeFileSync(at('config/hub-connection.json'),JSON.stringify({url:hub.base,token,savedAt:new Date().toISOString(),...extra}),{mode:0o600});
+  const status=()=>{try{return JSON.parse(fs.readFileSync(at('data/hub-connection-status.json'),'utf8'));}catch{return{};}};
   const raw=async text=>{const socket=net.connect(port,'127.0.0.1');let reply='';socket.on('data',chunk=>reply+=chunk);socket.on('error',()=>{});await once(socket,'connect');socket.write(text);await once(socket,'close');return reply;};
   const get=(route,token,options={})=>fetch(base+route,{...options,headers:{...(token?{Authorization:'Bearer '+token}:{}),...options.headers}});
-  return {at,base,start,stop,clients,raw,get,port};
+  return {at,base,start,stop,clients,connect,status,raw,get,port};
 }
 
 const READ='read-token-fixture',REPORT='report-token-fixture';
@@ -122,4 +124,59 @@ test('the hub keeps good limits while a provider fails, also across a restart',{
 test('a hub that listens beyond this computer stays off',{timeout:90000},async t=>{
   const d=await daemon(t,{bind:'0.0.0.0'});d.clients({[READ]:['laptop','read']});await d.start();
   assert.equal((await d.get('/v1/hub/snapshot',READ)).status,404);
+});
+
+test('an agent machine reports to the hub, which shows one account once and adds up costs',{timeout:120000},async t=>{
+  const hub=await daemon(t,{sources:[['work','fixture-person-1','Max',42]]});
+  const agent=await daemon(t,{sources:[['mine','fixture-person-1','Max',43],['other','fixture-person-3','Team',5]]});
+  hub.clients({[READ]:['laptop','read'],[REPORT]:['agent-1','report']});
+  await hub.start();await agent.start();
+  const snapshot=async()=>(await hub.get('/v1/hub/snapshot',READ)).json();
+  const alone=await until(async()=>{const d=await snapshot();return d.costs.claude?.totals.costKnown&&d;});
+
+  agent.connect(hub,READ);
+  await until(()=>/only read/.test(agent.status().lastError||''));
+  assert.equal((await snapshot()).machines.length,1,'a read token cannot report');
+
+  agent.connect(hub,REPORT);
+  await until(()=>agent.status().lastSuccess);
+  const both=await snapshot();
+  assert.deepEqual(both.machines.map(m=>m.id),['hub','agent-1']);
+  assert.equal(both.providers.length,2);
+  const shared=both.providers.find(p=>p.machines.length===2);
+  assert.deepEqual(shared.machines,['hub','agent-1']);
+  assert.equal(shared.key,alone.providers[0].key);
+  assert.equal(shared.snapshot.metrics[0].used,43,'the newest reading');
+  assert.equal(both.costs.claude.totals.totalCost,2*alone.costs.claude.totals.totalCost);
+
+  // Nothing private is stored on the hub, beyond what the provider displays.
+  const stored=fs.readFileSync(hub.at('data/hub/agent-1.json'),'utf8');
+  for(const secret of ['fixture-person','fixture-org',REPORT,agent.at(''),'session.jsonl','failFile'])assert.ok(!stored.includes(secret),secret);
+
+  const put=(body,token=REPORT)=>hub.get('/v1/hub/report',token,{method:'PUT',body});
+  const refused=async(reply,status,code)=>{const r=await reply;assert.equal(r.status,status);assert.deepEqual(await r.json(),{error:code});};
+  await refused(put('{}'),400,'invalid_report');
+  await refused(put('x'.repeat(1024*1024+1)),400,'invalid_report');
+  await refused(put('x'.repeat(600000),'wrong'),401,'invalid_token');
+  await refused(put('{}',READ),403,'wrong_role');
+  const old={schema:'usagestat.hub-report.v1',sequence:1,version:'x',readings:[],sources:[],later:'ignored'};
+  await refused(put(JSON.stringify(old)),409,'old_report');
+  assert.equal(fs.readFileSync(hub.at('data/hub/agent-1.json'),'utf8'),stored);
+
+  // The hub remembers reports across a restart.
+  await hub.stop();await hub.start();
+  assert.equal((await snapshot()).machines.length,2);
+
+  // Signing off keeps costs, removes readings and disables the token.
+  agent.connect(hub,REPORT,{leaving:true});
+  await until(()=>!fs.existsSync(agent.at('config/hub-connection.json')));
+  const left=await until(async()=>{const d=await snapshot();return d.providers.length===1&&d.costs.claude?.totals.costKnown&&d;});
+  assert.equal(left.costs.claude.totals.totalCost,both.costs.claude.totals.totalCost);
+  await refused(put(JSON.stringify({...old,sequence:Date.now()+1e6})),401,'invalid_token');
+
+  hub.clients({[READ]:['laptop','read']});
+  const removed=await snapshot();
+  assert.deepEqual(removed.machines.map(m=>m.id),['hub']);
+  assert.equal(removed.costs.claude.totals.totalCost,alone.costs.claude.totals.totalCost);
+  assert.ok(!fs.existsSync(hub.at('data/hub/agent-1.json')));
 });

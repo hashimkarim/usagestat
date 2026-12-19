@@ -1,15 +1,24 @@
 //! `/v1/hub/`: this machine's usage for clients on other machines.
 //! `specs/remote-hub/contract.md` owns the format; `usagestat_core::hub` owns
 //! the rules. Requests read saved state only and never start a provider check.
-use crate::{AppState, http_request::Request, local_usage::LocalSource, local_usage_cache};
+use crate::{
+    AppState,
+    http_request::{Body, Request},
+    local_usage::LocalSource,
+    local_usage_cache,
+};
 use chrono::Utc;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use usagestat_core::hub::{
-    self, Clients, HUB_MACHINE, HubSnapshot, Machine, REPORT_SCHEMA, Reading, Report, Role,
+    self, Client, Clients, HUB_MACHINE, HubSnapshot, Machine, MergeError, REPORT_SCHEMA, Reading,
+    Report, Role,
 };
+
+const MAX_REPORT_BYTES: u64 = 1024 * 1024;
+const REPORT: &str = "/v1/hub/report";
 
 #[derive(Debug)]
 pub struct HubApi {
@@ -59,16 +68,12 @@ impl HubApi {
         let Some(clients) = self.clients() else {
             return error(404, "hub_disabled");
         };
-        let client = request
-            .header("authorization")
-            .and_then(|value| value.split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .and_then(|(_, token)| clients.authenticate(token.trim()));
-        let Some(client) = client else {
+        let Some(client) = client(&clients, request) else {
             return error(401, "invalid_token");
         };
         let (role, method) = match request.path.as_str() {
             "/v1/hub/snapshot" => (Role::Read, "GET"),
+            REPORT => (Role::Report, "PUT"),
             _ => return error(404, "not_found"),
         };
         if client.role != role {
@@ -77,10 +82,58 @@ impl HubApi {
         if request.method != method {
             return error(405, "method_not_allowed");
         }
-        self.snapshot(state)
+        match role {
+            Role::Read => self.snapshot(&clients, state),
+            Role::Report => self.receive(client, &request.body),
+        }
     }
 
-    fn snapshot(&self, state: &Arc<Mutex<AppState>>) -> String {
+    /// Only a machine's own token may send a large body.
+    pub fn body(&self, request: &Request) -> Body {
+        let reporting = request.path == REPORT
+            && request.method == "PUT"
+            && self.clients().is_some_and(|clients| {
+                client(&clients, request).is_some_and(|client| client.role == Role::Report)
+            });
+        if reporting {
+            Body::Keep(MAX_REPORT_BYTES)
+        } else {
+            Body::Discard(MAX_REPORT_BYTES)
+        }
+    }
+
+    fn receive(&self, client: &Client, body: &[u8]) -> String {
+        let report = match Report::parse(body) {
+            Ok(report) => report,
+            Err(reason) => {
+                log::warn!("hub refused a report from {}: {reason}", client.name);
+                return error(400, "invalid_report");
+            }
+        };
+        let now = Utc::now();
+        let mut machines = self.machines.lock().unwrap_or_else(|e| e.into_inner());
+        let mut machine = machines
+            .get(&client.name)
+            .cloned()
+            .unwrap_or_else(|| Machine::new(&client.name, now));
+        match machine.receive(report, client.token_id(), now) {
+            Ok(()) => {}
+            Err(MergeError::Old) => return error(409, "old_report"),
+            Err(MergeError::SignedOff) => return error(401, "invalid_token"),
+        }
+        // Accepted only once it is on disk, so a restart cannot lose it.
+        if let Err(reason) = save(&self.directory, &machine) {
+            log::warn!(
+                "hub report from {} could not be saved: {reason}",
+                client.name
+            );
+            return error(503, "storage_unavailable");
+        }
+        machines.insert(client.name.clone(), machine);
+        no_content()
+    }
+
+    fn snapshot(&self, clients: &Clients, state: &Arc<Mutex<AppState>>) -> String {
         let now = Utc::now();
         let (own, order, name) = {
             let guard = state.lock().expect("app state poisoned");
@@ -95,6 +148,7 @@ impl HubApi {
             (own_usage(&guard), order, name)
         };
         let mut machines = self.machines.lock().unwrap_or_else(|e| e.into_inner());
+        self.forget_removed(&mut machines, clients);
         merge_own(&mut machines, own, now);
         let all: Vec<Machine> = machines.values().cloned().collect();
         drop(machines);
@@ -104,6 +158,21 @@ impl HubApi {
             provider_order: &order,
         };
         response(200, json!(hub::snapshot(&all, &hub, now)))
+    }
+
+    /// Removing a machine's token removes what it reported.
+    fn forget_removed(&self, machines: &mut BTreeMap<String, Machine>, clients: &Clients) {
+        machines.retain(|id, _| {
+            let known = id == HUB_MACHINE
+                || clients
+                    .clients
+                    .iter()
+                    .any(|client| client.role == Role::Report && client.name == *id);
+            if !known && let Err(error) = std::fs::remove_file(record_path(&self.directory, id)) {
+                log::warn!("hub record of {id} could not be deleted: {error}");
+            }
+            known
+        });
     }
 
     /// After each provider cycle, keep this machine's own record. It remembers
@@ -119,6 +188,17 @@ impl HubApi {
             log::warn!("hub record could not be saved: {error}");
         }
     }
+}
+
+fn client<'a>(clients: &'a Clients, request: &Request) -> Option<&'a Client> {
+    let (scheme, token) = request.header("authorization")?.split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then(|| clients.authenticate(token.trim()))?
+}
+
+fn record_path(directory: &Path, id: &str) -> PathBuf {
+    directory.join(format!("{id}.json"))
 }
 
 fn load_machines(directory: &Path) -> BTreeMap<String, Machine> {
@@ -155,10 +235,7 @@ fn load_machines(directory: &Path) -> BTreeMap<String, Machine> {
 
 fn save(directory: &Path, machine: &Machine) -> std::io::Result<()> {
     let text = serde_json::to_string(machine).map_err(std::io::Error::other)?;
-    usagestat_core::storage::write_atomic(
-        &directory.join(format!("{}.json", machine.id)),
-        text.as_bytes(),
-    )
+    usagestat_core::storage::write_atomic(&record_path(directory, &machine.id), text.as_bytes())
 }
 
 fn merge_own(
@@ -230,6 +307,22 @@ pub fn own_usage(state: &AppState) -> Report {
 
 pub fn error(status: u16, code: &str) -> String {
     response(status, json!({ "error": code }))
+}
+
+/// The answer to a hub request that could not be read.
+pub fn unreadable(path: Option<&str>) -> String {
+    error(
+        400,
+        if path == Some(REPORT) {
+            "invalid_report"
+        } else {
+            "invalid_request"
+        },
+    )
+}
+
+fn no_content() -> String {
+    "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".into()
 }
 
 /// Never sends CORS headers: no website may read these routes.

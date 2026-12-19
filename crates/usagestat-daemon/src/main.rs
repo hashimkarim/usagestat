@@ -32,6 +32,7 @@ mod history;
 mod hooks;
 mod http_request;
 mod hub;
+mod hub_reporter;
 mod icon_catalog;
 mod local_usage;
 mod local_usage_cache;
@@ -94,6 +95,8 @@ struct AppState {
     /// `[sync]` from the last loaded config; `/v1/machines` reads it.
     sync: Option<usagestat_core::sync::SyncConfig>,
     hub: Option<Arc<hub::HubApi>>,
+    /// Every enabled provider has been checked once since the daemon started.
+    polled: bool,
 }
 
 fn main() -> Result<()> {
@@ -187,6 +190,7 @@ fn main() -> Result<()> {
         status: status_monitor::StatusMonitor::default(),
         sync: config.sync.clone(),
         hub: None,
+        polled: false,
     }));
     let refresh_flag = Arc::new(AtomicBool::new(false));
 
@@ -249,6 +253,7 @@ fn main() -> Result<()> {
             icon_catalog::start_updates(Arc::clone(&shutdown));
         }
         start_status_poller(Arc::clone(&state), Arc::clone(&shutdown));
+        hub_reporter::start(Arc::clone(&state), Arc::clone(&shutdown));
     }
     let result = serve(
         listener,
@@ -299,6 +304,7 @@ fn start_usage_summarizer(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>
                 }
                 if let Err(error) = local_usage_cache::report(provider, "daily") {
                     log::warn!("local daily summarization for {provider} failed: {error}");
+                    local_usage_cache::mark_incomplete(provider);
                 }
             }
             for _ in 0..if providers.is_empty() { 1 } else { 60 } {
@@ -432,7 +438,11 @@ fn start_poller(
                 }
             }
 
-            let hub = state.lock().expect("app state poisoned").hub.clone();
+            let hub = {
+                let mut guard = state.lock().expect("app state poisoned");
+                guard.polled = true;
+                guard.hub.clone()
+            };
             if let Some(hub) = hub {
                 hub.record_own(&state);
             }
@@ -594,20 +604,22 @@ fn handle_connection(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let mut shutdown_after_response = None;
-    let response = match http_request::read_request(&mut stream) {
+    let hub = state.lock().expect("app state poisoned").hub.clone();
+    let body = |request: &http_request::Request| match &hub {
+        Some(hub) if hub::HubApi::handles(&request.path) => hub.body(request),
+        _ => http_request::Body::Keep(http_request::MAX_BODY_BYTES),
+    };
+    let response = match http_request::read_request_with(&mut stream, body) {
         Ok(request) if run_usage::RunUsageApi::handles(&request.path) => {
             run_usage.as_ref().map_or_else(
                 || run_usage::error(404, "INGESTION_DISABLED"),
                 |api| api.route(&request),
             )
         }
-        Ok(request) if hub::HubApi::handles(&request.path) => {
-            let api = state.lock().expect("app state poisoned").hub.clone();
-            api.map_or_else(
-                || hub::error(404, "hub_disabled"),
-                |api| api.route(&request, &state),
-            )
-        }
+        Ok(request) if hub::HubApi::handles(&request.path) => hub.as_ref().map_or_else(
+            || hub::error(404, "hub_disabled"),
+            |hub| hub.route(&request, &state),
+        ),
         Ok(request) if settings::SettingsApi::handles(&request.path) => {
             let api = state.lock().expect("app state poisoned").settings.clone();
             api.map_or_else(
@@ -645,7 +657,7 @@ fn handle_connection(
                 })
         }
         Err(rejected) if rejected.path.as_deref().is_some_and(hub::HubApi::handles) => {
-            hub::error(400, "invalid_request")
+            hub::unreadable(rejected.path.as_deref())
         }
         Err(_) => response_json(400, "Bad Request", r#"{"error":"invalid_request"}"#),
     };

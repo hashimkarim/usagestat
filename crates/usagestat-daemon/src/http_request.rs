@@ -2,8 +2,8 @@
 use std::io::{self, BufRead, BufReader, Read};
 
 const MAX_HEADER_BYTES: u64 = 16 * 1024;
-// Run-usage records are the largest bodies accepted by any route.
-const MAX_BODY_BYTES: u64 = usagestat_core::run_usage::MAX_EVENT_BYTES as u64;
+// Run-usage records are the largest bodies of any route that sets no limit.
+pub const MAX_BODY_BYTES: u64 = usagestat_core::run_usage::MAX_EVENT_BYTES as u64;
 
 pub struct Request {
     pub method: String,
@@ -34,9 +34,26 @@ pub struct Rejected {
     pub path: Option<String>,
 }
 
+/// What to do with a request's body, decided from its headers.
+pub enum Body {
+    /// Read up to this many bytes.
+    Keep(u64),
+    /// The request will be refused: let the client finish sending up to this
+    /// many bytes, so it reads the answer, but hold none of them.
+    Discard(u64),
+}
+
+#[cfg(test)]
 pub fn read_request(reader: impl Read) -> Result<Request, Rejected> {
+    read_request_with(reader, |_| Body::Keep(MAX_BODY_BYTES))
+}
+
+pub fn read_request_with(
+    reader: impl Read,
+    body: impl FnOnce(&Request) -> Body,
+) -> Result<Request, Rejected> {
     let mut path = None;
-    read(reader, &mut path).map_err(|_| Rejected { path })
+    read(reader, &mut path, body).map_err(|_| Rejected { path })
 }
 
 fn route_path(target: &str) -> &str {
@@ -44,8 +61,12 @@ fn route_path(target: &str) -> &str {
     if path.is_empty() { "/" } else { path }
 }
 
-fn read(reader: impl Read, route: &mut Option<String>) -> io::Result<Request> {
-    let mut reader = BufReader::new(reader.take(MAX_HEADER_BYTES + MAX_BODY_BYTES));
+fn read(
+    reader: impl Read,
+    route: &mut Option<String>,
+    body: impl FnOnce(&Request) -> Body,
+) -> io::Result<Request> {
+    let mut reader = BufReader::new(reader.take(MAX_HEADER_BYTES));
     let mut lines = Vec::new();
     let mut header_bytes = 0;
     loop {
@@ -114,21 +135,32 @@ fn read(reader: impl Read, route: &mut Option<String>) -> io::Result<Request> {
         Some(_) => return Err(invalid()),
         None => 0,
     };
-    if length > MAX_BODY_BYTES {
-        return Err(invalid());
-    }
-    let mut body = vec![0; length as usize];
-    reader.read_exact(&mut body)?;
-    Ok(Request {
+    let mut request = Request {
         method: parts[0].to_string(),
         path: route_path(parts[1]).to_string(),
         headers,
-        body,
+        body: Vec::new(),
         query: parts[1]
             .split_once('?')
             .map_or("", |(_, query)| query)
             .to_string(),
-    })
+    };
+    let (limit, keep) = match body(&request) {
+        Body::Keep(limit) => (limit, true),
+        Body::Discard(limit) => (limit, false),
+    };
+    if length > limit {
+        return Err(invalid());
+    }
+    // Part of the body may have arrived with the headers.
+    reader.get_mut().set_limit(length);
+    if keep {
+        request.body = vec![0; length as usize];
+        reader.read_exact(&mut request.body)?;
+    } else {
+        io::copy(&mut reader.take(length), &mut io::sink())?;
+    }
+    Ok(request)
 }
 
 #[cfg(test)]

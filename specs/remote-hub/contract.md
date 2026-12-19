@@ -178,7 +178,8 @@ for that machine, with two exceptions:
 Replacement is deliberate: a reinstalled agent that still has its logs would
 otherwise be counted twice. A short-lived container should use its own machine
 name. Its `final` report keeps its costs for 30 days, removes its readings and
-disables its token.
+disables its token: later reports get `invalid_token`, except a repeat of that last one.
+Adding a token under the same name again makes the machine active with its next report.
 
 ## Combining
 
@@ -202,4 +203,5 @@ match, add the machine name, then `#2`, `#3` in key order.
 
 **Expiry.** A machine silent for 7 days counts as retired. It loses its readings and
 no longer makes newer dates incomplete. Its costs stay until they leave the 30-day
-window. `usagestat hub token remove` deletes everything at once.
+window. `usagestat hub token remove` deletes everything the machine reported
+with the next request to the hub.

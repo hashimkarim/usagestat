@@ -484,21 +484,13 @@ fn refreshed(provider: &str) -> Result<Arc<Mutex<Cache>>> {
     let mut cache = shared.lock().unwrap_or_else(|e| e.into_inner());
     if cache.checked.is_none_or(|at| at.elapsed() >= TTL) {
         let first = cache.checked.is_none();
-        // Until this scan succeeds, the totals are a lower bound.
         let mut complete = true;
         let files = source.files(&roots, &mut complete);
-        let refreshed = cache.refresh(files, |path| {
+        let changed = cache.refresh(files, |path| {
             let mut events = Vec::new();
             source.scan(path, &mut events)?;
             Ok(events)
-        });
-        let changed = match refreshed {
-            Ok(changed) => changed,
-            Err(error) => {
-                update_source(provider, |source| source.complete = false);
-                return Err(error);
-            }
-        };
+        })?;
         if changed {
             // Persist only token/cost metadata, never conversation contents.
             if let Err(error) = cache.persist(&cache_path) {
@@ -583,6 +575,16 @@ pub(super) fn hub_source(provider: &str) -> hub::Source {
             complete: false,
             daily: Vec::new(),
         })
+}
+
+/// The latest scan failed, so the known rows are a lower bound.
+pub(super) fn mark_incomplete(provider: &str) {
+    update_source(provider, |source| source.complete = false);
+}
+
+/// Whether this source has been scanned, or tried, since the daemon started.
+pub(super) fn scanned(provider: &str) -> bool {
+    source_slots().contains_key(provider)
 }
 
 fn update_source(provider: &str, update: impl FnOnce(&mut hub::Source)) {

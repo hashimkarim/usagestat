@@ -24,17 +24,16 @@ lets the bar be built before the hub exists.
 
 Status, 2026-12-19: specified and revised after a debate between two reviewers
 (GPT-6.3 Astra and Gemini Neon). The user approved implementation, with the
-decisions below, on the same day. Slices 1 and 2 are built, along with the pure rules of
-slice 5 (`crates/usagestat-core/src/hub/`); start at slice 4. Slice 3 belongs to the
-`usagestat-bar` repository and does not have to wait, because it builds against the
-fixture.
+decisions below, on the same day. Slices 1, 2, 4 and 5 are built; the setup guide and
+the release of slice 6 remain. Slice 3 belongs to the `usagestat-bar` repository. Still
+to check: the one-hour disk comparison of slice 4 against a real log folder.
 Update this section before ending your pass.
 
 - [x] [1. Account identity](slices/01-account-identity.md) (usagestat)
 - [x] [2. Hub read API](slices/02-hub-read-api.md) (usagestat)
 - [ ] [3. Bar hub mode](slices/03-bar-hub-mode.md) (usagestat-bar): completes scenario 1
-- [ ] [4. Machine reports](slices/04-machine-reports.md) (usagestat)
-- [ ] [5. Combining machines](slices/05-combining-machines.md) (usagestat): completes scenario 2
+- [x] [4. Machine reports](slices/04-machine-reports.md) (usagestat)
+- [x] [5. Combining machines](slices/05-combining-machines.md) (usagestat): completes scenario 2
 - [ ] [6. Setup guide and release](slices/06-setup-and-release.md) (both)
 
 1 → 2 → 4 → 5 → 6. Slice 3 needs the contract to build and slice 2 to accept.
