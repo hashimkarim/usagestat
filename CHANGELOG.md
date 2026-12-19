@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.4 - 2026-12-19
+
+- `usagestat usage` no longer runs ccusage for Claude and Codex, which reread every session log on each call (about 27 GB per refresh with 26 GB of logs) because ccusage reads the whole history whatever `--since` says. The CLI now asks the running daemon for local totals through the new `GET /v1/local-usage/<provider>/recent`. Without a daemon, quotas still show and local totals are left out. A log root the daemon does not summarize still uses ccusage.
+- `usagestat cost --json` runs ccusage only for a provider the daemon has never summarized, saves the result, and repeats the scan at most once an hour.
+
 ## 2.4.3 - 2026-12-09
 
 - Antigravity is one `antigravity` provider that reads limits only through the official `agy usage --json` (agy 1.5.22 or newer), following Google's updated Antigravity terms, which forbid third-party use of its sign-in tokens. Background refreshes run agy at most once every 5 minutes and reuse that reading in between; a manual refresh always runs it. It shows Gemini 5h and weekly, Argon weekly and Other 5h and weekly limits. The token, Cloud Code and IDE language-server paths are removed, and `antigravity-cli` and `antigravity-ide` settings move to `antigravity` automatically.
