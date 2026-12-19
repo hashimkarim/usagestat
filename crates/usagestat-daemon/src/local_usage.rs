@@ -495,6 +495,52 @@ fn aggregate_by<'a>(
     map.into_values().rev().collect()
 }
 
+/// One project's use of one model in one UTC hour. Small on purpose: the
+/// dashboard loads every hour of every project at once.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectHour {
+    date: String,
+    project: String,
+    model: String,
+    cost_usd: f64,
+    cost_known: bool,
+    total_tokens: u64,
+    last_activity: DateTime<Utc>,
+}
+
+fn aggregate_project_hours<'a>(
+    events: impl IntoIterator<Item = &'a LocalUsageEvent>,
+) -> Vec<ProjectHour> {
+    let mut map: BTreeMap<(String, &str, &str), (ModelAggregate, DateTime<Utc>)> = BTreeMap::new();
+    for event in events {
+        let key = (
+            bucket_key_for(event.ts, Bucket::Hour),
+            event.project.as_str(),
+            event.model.as_str(),
+        );
+        let (usage, last) = map
+            .entry(key)
+            .or_insert_with(|| (ModelAggregate::default(), event.ts));
+        usage.add(&event.metrics());
+        *last = (*last).max(event.ts);
+    }
+    map.into_iter()
+        .rev()
+        .map(
+            |((date, project, model), (usage, last_activity))| ProjectHour {
+                date,
+                project: project.to_string(),
+                model: model.to_string(),
+                cost_usd: usage.cost_usd,
+                cost_known: usage.cost_known,
+                total_tokens: usage.total_tokens,
+                last_activity,
+            },
+        )
+        .collect()
+}
+
 fn aggregate_sessions<'a>(
     events: impl IntoIterator<Item = &'a LocalUsageEvent>,
 ) -> Vec<SessionAggregate> {
@@ -664,6 +710,7 @@ pub(super) fn report_limited<'a>(
         "hourly" => json!({"hourly": aggregate_usage(events, Bucket::Hour)}),
         "projects" => json!({"projects": aggregate_by(events, Bucket::Day, Split::Project)}),
         "branches" => json!({"branches": aggregate_by(events, Bucket::Day, Split::Branch)}),
+        "project-hours" => json!({"projectHours": aggregate_project_hours(events)}),
         "weekly" => json!({"weekly": aggregate_usage(events, Bucket::Week)}),
         "monthly" => json!({"monthly": aggregate_usage(events, Bucket::Month)}),
         "session" => json!({"sessions": aggregate_sessions(events)}),
@@ -852,6 +899,40 @@ mod report_tests {
                 ("2026-11-18", "usagestat", 3.0, 1)
             ]
         );
+    }
+
+    #[test]
+    fn project_hours_split_every_hour_by_project_and_model_without_losing_totals() {
+        let mut unpriced = event("2026-11-18T09:20:00Z", "a", "usagestat", 7, 0.0);
+        unpriced.model = "unknown-model".into();
+        unpriced.cost_known = false;
+        let events = [
+            event("2026-11-18T09:50:00Z", "a", "usagestat", 10, 1.0),
+            event("2026-11-18T09:10:00Z", "b", "usagestat", 5, 0.5),
+            event("2026-11-18T09:30:00Z", "c", "website", 3, 0.25),
+            event("2026-11-18T10:00:00Z", "a", "usagestat", 20, 2.0),
+            unpriced,
+        ];
+        let body: JsonValue =
+            serde_json::from_str(&report(events.iter(), "project-hours").unwrap()).unwrap();
+        let rows = body["projectHours"].as_array().unwrap();
+        let find = |date: &str, project: &str, known: bool| {
+            rows.iter()
+                .find(|r| r["date"] == date && r["project"] == project && r["costKnown"] == known)
+                .unwrap()
+        };
+        assert_eq!(rows.len(), 4);
+        let nine = find("2026-11-18T09:00:00Z", "usagestat", true);
+        assert_eq!(nine["costUsd"], 1.5);
+        assert_eq!(nine["totalTokens"], 15);
+        assert_eq!(nine["lastActivity"], "2026-11-18T09:50:00Z");
+        let unknown = find("2026-11-18T09:00:00Z", "usagestat", false);
+        assert_eq!(unknown["model"], "unknown-model");
+        assert_eq!(unknown["totalTokens"], 7);
+        let website = find("2026-11-18T09:00:00Z", "website", true);
+        assert_eq!(website["costUsd"], 0.25);
+        let ten = find("2026-11-18T10:00:00Z", "usagestat", true);
+        assert_eq!(ten["costUsd"], 2.0);
     }
 
     #[test]

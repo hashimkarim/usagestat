@@ -150,6 +150,17 @@ total alone; they need the original logs or a fresh upstream daily breakdown.
   or `not_covered` when `opts.homePath` is another log root. `usagestat usage`
   reads it, so a one-shot probe does not repeat the daemon's scan.
 
+- `GET /v1/local-usage/<provider>/project-hours` splits cost and tokens by UTC hour,
+  project and model. Rows carry `date`, `project`, `model`, `costUsd`, `costKnown`,
+  `totalTokens` and `lastActivity`; a reader can move hours into its own time zone,
+  which daily `projects` rows do not allow.
+
+The Projects tab merges `project-hours` from every enabled local source by project
+name and shows local days and hours. Ranges longer than 30 days
+start on a Monday, so weekly cells add up to the total shown. Cells compare cost across projects on one scale; activity
+without a known price is outlined instead of shown as zero, and partly priced sums
+are lower bounds (`$8.32+`).
+
 Provider tabs request the last 30 days of hourly chart summaries. Sessions and
 Blocks are fetched only when opened, capped at the 80 rows the tables display.
 The History Model view never downloads a session report or assigns an entire

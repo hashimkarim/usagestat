@@ -71,6 +71,11 @@ test('Gemini CLI and Amp fixture logs become saved daily history and local repor
   assert.equal(sessions.totalRows,1);
   assert.equal(sessions.sessions[0].sessionId,'gemini-session');
   assert.equal(sessions.sessions[0].project,'fixture-project');
+  const {projectHours}=await get('/v1/local-usage/gemini/project-hours');
+  assert.ok(projectHours.every(row=>row.project==='fixture-project'&&/T\d\d:00:00Z$/.test(row.date)&&row.costKnown===false));
+  const tokenSum=rows=>rows.reduce((sum,row)=>sum+row.totalTokens,0);
+  assert.equal(tokenSum(projectHours),tokenSum(geminiDaily.daily),'hours by project add up to the daily totals');
+  for(const script of ['trends','projects','settings','backend'])assert.ok((await fetch(`${base}/dashboard/${script}.js`)).ok,script);
 
   const amp=await get('/v1/local-usage/amp/daily');
   assert.equal(amp.daily.length,1);

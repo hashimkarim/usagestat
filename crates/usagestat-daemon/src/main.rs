@@ -6,6 +6,7 @@ use usagestat_core::{
 const DASHBOARD_HTML: &str = include_str!("dashboard.html");
 const DASHBOARD_TRENDS_JS: &str = include_str!("dashboard-trends.js");
 const DASHBOARD_SETTINGS_JS: &str = include_str!("dashboard-settings.js");
+const DASHBOARD_PROJECTS_JS: &str = include_str!("dashboard-projects.js");
 const DASHBOARD_BACKEND_JS: &str = include_str!("dashboard-backend.js");
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -704,6 +705,14 @@ fn route(
             DASHBOARD_SETTINGS_JS,
         );
     }
+    if path == "/dashboard/projects.js" {
+        return response_text(
+            200,
+            "OK",
+            "text/javascript; charset=utf-8",
+            DASHBOARD_PROJECTS_JS,
+        );
+    }
     if path == "/dashboard/backend.js" {
         return response_text(
             200,
@@ -983,6 +992,7 @@ fn serve_local_usage_report(rest: &str, query: &str) -> String {
             | "hourly"
             | "projects"
             | "branches"
+            | "project-hours"
     ) {
         return response_json(
             400,

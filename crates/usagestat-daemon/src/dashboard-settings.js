@@ -83,6 +83,12 @@
         if (typeof value.trends[key] === 'string' && value.trends[key].length <= 128) result.trends[key] = value.trends[key];
       }
     }
+    if (value.projects && typeof value.projects === 'object' && !Array.isArray(value.projects)) {
+      result.projects = {};
+      for (const key of ['range','sort']) {
+        if (typeof value.projects[key] === 'string' && value.projects[key].length <= 16) result.projects[key] = value.projects[key];
+      }
+    }
     return result;
   }
   function provider(prefs, id) {

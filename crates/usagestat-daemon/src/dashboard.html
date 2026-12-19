@@ -824,6 +824,97 @@ html[data-density="compact"] .overview-panel{padding:12px 14px}
 .card-body{display:flex;flex-direction:column}
 .card-name{display:flex;align-items:center;gap:8px}
 .card-name>[data-card-component]{display:inline-flex;align-items:center}
+/* projects */
+.pj-title{font:650 26px/1.2 var(--sans);letter-spacing:-.01em;color:var(--hi)}
+.pj-lead{font:14px/1.5 var(--sans);color:var(--mu);margin:4px 0 18px;text-wrap:pretty}
+.pj-lead b{color:var(--hi);font-weight:600}
+.pj-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pj-toolbar .u-seg-btn span{color:var(--su);margin-left:5px;font-weight:400}
+.pj-toolbar input,.pj-toolbar select{height:34px;background:var(--s1);color:var(--tx);border:1px solid var(--bd2);border-radius:7px;padding:0 10px;font:13px var(--sans)}
+.pj-toolbar input{width:190px}
+.pj-toolbar input::placeholder{color:var(--su);opacity:1}
+.pj-end{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
+.pj-detail{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.15fr) minmax(0,.85fr);gap:22px 36px;align-items:start}
+.pj-all{padding:22px 0 20px;margin-top:20px;border-top:1px solid var(--bd)}
+.pj-head{display:flex;align-items:baseline;gap:10px;min-height:24px;margin-bottom:12px;flex-wrap:wrap}
+.pj-head h3{font:600 14px/1.4 var(--sans);color:var(--hi)}
+.pj-head span{font:12.5px var(--sans);color:var(--mu)}
+.pj-back{margin-left:auto;border:0;background:none;color:var(--bright);font:500 12.5px var(--sans);cursor:pointer;padding:2px 0}
+.pj-back:hover{text-decoration:underline}
+.pj-plot{position:relative;height:132px;border-bottom:1px solid var(--bd3);border-top:1px dashed var(--bd);margin-left:var(--axis,44px);display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));align-items:end;border-radius:0}
+.pj-max{position:absolute;right:100%;top:-8px;padding-right:8px;font:11.5px/16px var(--sans);color:var(--su);white-space:nowrap}
+.pj-bar{height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 var(--gap,1px);min-width:0;cursor:pointer}
+.pj-hours .pj-bar{cursor:default}
+.pj-bar i{display:block;width:100%;max-width:26px;min-height:0;border-radius:min(3px,40%) min(3px,40%) 0 0;background:var(--blue)}
+.pj-bar.some i{min-height:2px}
+.pj-bar.unpriced i{height:6px;background:none;border:1px solid var(--su);border-bottom:0}
+.pj-bar:hover,.pj-bar.at{background:color-mix(in srgb,var(--s3) 55%,transparent)}
+.pj-plot.picked .pj-bar:not(.on) i{opacity:.35}
+.pj-plot.picked .on i{background:var(--bright)}
+.pj-axis{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin:6px 0 0 var(--axis,44px);font:11.5px var(--sans);color:var(--su);height:16px}
+.pj-axis span{white-space:nowrap;width:0}
+.pj-axis span.last{justify-self:end;direction:rtl}
+.pj-grid{display:grid;grid-template-columns:32px repeat(24,minmax(0,1fr));gap:2px;align-items:center}
+.pj-grid .cal-cell,.pj-strip .cal-cell{width:100%;height:16px;border-radius:3px;box-shadow:none}
+.pj-grid .l0,.pj-strip .l0{background:color-mix(in srgb,var(--s2) 60%,var(--s0))}
+.pj-grid .l1,.pj-strip .l1,.pj-key .l1{background:color-mix(in srgb,var(--blue) 38%,var(--s2))}
+.pj-grid .l2,.pj-strip .l2,.pj-key .l2{background:color-mix(in srgb,var(--blue) 60%,var(--s2))}
+.cal-cell.unpriced{background:none;box-shadow:inset 0 0 0 1px var(--su)!important}
+.pj-grid span.d,.pj-grid span.h{font:11.5px/1 var(--sans);color:var(--su)}
+.pj-grid span.h{width:0;white-space:nowrap;padding-top:5px}
+.pj-grid .cal-cell:hover,.pj-strip .cal-cell:hover{outline:1.5px solid var(--hi);outline-offset:0}
+.pj-split{display:grid;gap:9px}
+.pj-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font:13px/1.35 var(--sans);color:var(--tx)}
+.pj-item span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-item b{font-weight:500;color:var(--hi)}
+.pj-item i{grid-column:1/-1;height:3px;border-radius:2px;background:var(--s2);overflow:hidden}
+.pj-item i::before{content:'';display:block;height:100%;width:var(--w);background:var(--blue);border-radius:2px}
+.pj-rest{font:12.5px var(--sans);color:var(--su)}
+.pj-scroll{overflow-x:auto;scrollbar-width:thin}
+.pj-table{width:100%;border-collapse:collapse;font:13.5px var(--sans);table-layout:fixed}
+.pj-table th{font:500 12px var(--sans);color:var(--su);text-align:right;padding:0 0 8px 20px;vertical-align:bottom;white-space:nowrap}
+.pj-table th:nth-child(1){width:30%;text-align:left;padding-left:0}.pj-table th:nth-child(2){text-align:left}
+.pj-table th:nth-child(3){width:116px}.pj-table th:nth-child(4){width:130px}.pj-table th:nth-child(5){width:108px}
+.pj-table td{padding:10px 0 10px 20px;border-top:1px solid var(--bd);text-align:right;color:var(--tx);white-space:nowrap}
+.pj-table td:first-child{padding-left:0;text-align:left}
+.pj-table th:last-child,.pj-row td:last-child{padding-right:10px}
+.pj-table th:first-child,.pj-row td:first-child{padding-left:10px}
+.pj-row{cursor:pointer;transition:background .12s}
+.pj-row:hover{background:color-mix(in srgb,var(--s3) 40%,transparent)}
+.pj-name{display:flex;align-items:center;gap:10px;width:100%;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0}
+.pj-name svg{width:12px;height:12px;flex:none;fill:none;stroke:var(--su);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.pj-name[aria-expanded="true"] svg{transform:rotate(90deg)}
+.pj-name>span{min-width:0;flex:1}
+.pj-name b{display:block;font:600 14px/1.4 var(--sans);color:var(--hi);overflow:hidden;text-overflow:ellipsis}
+.pj-name small{display:block;font:12.5px/1.4 var(--sans);color:var(--su);overflow:hidden;text-overflow:ellipsis}
+.pj-strip,.pj-months{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px}
+.pj-months span{width:0}
+.pj-cost{font-weight:600;color:var(--hi)!important}
+.pj-none{color:var(--su)!important}
+.pj-open td{border-top:0;padding:18px 10px 28px 32px;white-space:normal;cursor:default}
+.pj-open td:first-child{padding-left:32px}
+.pj-foot{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--bd);font:12.5px/1.5 var(--sans);color:var(--su)}
+.pj-keys{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px 16px;margin-bottom:14px;font:12.5px/1.5 var(--sans);color:var(--su)}
+.pj-key{display:inline-flex;align-items:center;gap:6px}
+.pj-key .cal-cell{width:12px;height:12px;box-shadow:none}
+.pj-foot button{margin-left:auto}
+.pj-empty{padding:44px 16px;text-align:center;color:var(--mu)}
+@media(max-width:1180px){.pj-detail{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pj-detail>:first-child{grid-column:1/-1}}
+@media(max-width:760px){
+  .pj-detail{grid-template-columns:minmax(0,1fr)}
+  .pj-toolbar input,.pj-toolbar select,.pj-end{width:100%;margin-left:0}
+  .pj-toolbar input{font-size:16px}
+  .pj-table,.pj-table thead,.pj-table tbody,.pj-open,.pj-open td{display:block}
+  .pj-table thead tr,.pj-row{display:grid;grid-template-columns:minmax(0,1fr) 100px 72px;align-items:center}
+  .pj-table th:nth-child(n){width:auto}
+  .pj-table th:nth-child(2),.pj-table th:nth-child(3),.pj-row td:nth-child(3){display:none}
+  .pj-row{border-top:1px solid var(--bd);padding:10px 0}
+  .pj-row td{border:0;padding:0 0 0 10px}
+  .pj-table th:first-child,.pj-row td:first-child{padding-left:0}.pj-table th:last-child,.pj-row td:last-child{padding-right:0}
+  .pj-keys{justify-content:flex-start}
+  .pj-row td:nth-child(2){grid-row:2;grid-column:1/-1;padding:9px 0 0 22px}
+  .pj-open td,.pj-open td:first-child{padding:8px 0 24px}
+}
 @media(max-width:800px){.settings-layout{grid-template-columns:1fr}.provider-setting{grid-template-columns:minmax(0,1fr) auto;gap:12px}.provider-setting-title{grid-column:1}.provider-order-actions{grid-column:2;grid-row:1}.provider-setting-field{grid-column:1/-1}.settings-section{padding:16px}.settings-heading{flex-wrap:wrap}}
 </style>
 </head>
@@ -839,6 +930,7 @@ html[data-density="compact"] .overview-panel{padding:12px 14px}
     <nav id="tabs" class="tab-bar">
       <button class="tab active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
       <button class="tab" data-tab="history" onclick="switchTab('history')">History</button>
+      <button class="tab" data-tab="projects" onclick="switchTab('projects')">Projects</button>
       <button class="tab" data-tab="settings" onclick="switchTab('settings')">Settings</button>
     </nav>
     <div class="hend">
@@ -875,11 +967,13 @@ html[data-density="compact"] .overview-panel{padding:12px 14px}
       </div>
     </div>
     <div id="panel-history" class="panel"></div>
+    <div id="panel-projects" class="panel"></div>
     <div id="panel-settings" class="panel"></div>
   </div>
 
 </div>
 <script src="/dashboard/trends.js"></script>
+<script src="/dashboard/projects.js"></script>
 <script src="/dashboard/settings.js"></script>
 <script src="/dashboard/backend.js"></script>
 <script>
@@ -1023,7 +1117,7 @@ function setOnline(on){
   document.getElementById('offline').classList.toggle('show',!on);
 }
 
-const STATIC_TABS=['overview','history','settings'];
+const STATIC_TABS=['overview','history','projects','settings'];
 function markActiveTab(){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===S.active));
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===`panel-${S.active}`));
@@ -1041,6 +1135,7 @@ function switchTab(id){
 function renderActive(){
   if(S.active==='overview') renderOverview();
   else if(S.active==='history') renderTrends();
+  else if(S.active==='projects') renderProjects();
   else if(S.active==='settings') renderSettings();
   else renderProvider(S.active);
 }
@@ -1886,6 +1981,208 @@ function renderTrends(){
     if(model.rows?.length) exportDailyCsv(model.rows, `usagestat-history-${model.range.start}-${model.range.end}.csv`);
   });
   wireUsageChart(panel.querySelector('#u-chart'));
+}
+
+// ── projects ──────────────────────────────────────────────────────────────────
+// Every local log source merged by project, in local days and hours.
+const PROJECT_SOURCES=['claude','codex','gemini','amp'];
+const PROJECT_ROWS=40;
+const WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const PROJECT_RANGES=[['30','30 days','the last 30 days'],['91','3 months','the last 3 months'],['182','6 months','the last 6 months'],['364','1 year','the last year'],['all','All time','all recorded time']];
+S.projects={sources:{},failed:[],loaded:false,at:0,version:0};
+// picked: which bar is selected, per project name ('' = the overview).
+S.projectsUi={status:'all',query:'',open:null,picked:{},all:false};
+
+function projectsOptions(){
+  const prefs=S.prefs.projects||{};
+  return {range:UsageProjects.RANGES.includes(prefs.range)?prefs.range:'182',sort:UsageProjects.SORTS.includes(prefs.sort)?prefs.sort:'cost'};
+}
+async function refreshProjects(){
+  const data=S.projects,current=dataRequest('projects');
+  data.at=Date.now();
+  const ids=[...new Set(S.providers.map(p=>p.pluginId||p.id))].filter(id=>PROJECT_SOURCES.includes(id));
+  const failed=[],sources={};
+  await Promise.all(ids.map(async id=>{
+    try{
+      const response=await fetch(`/v1/local-usage/${id}/project-hours`);if(!response.ok)throw Error('report unavailable');
+      const text=await response.text();
+      if(data.sources[id]?.text===text){sources[id]=data.sources[id];return;}
+      const rows=JSON.parse(text).projectHours;
+      // Saved daily totals stand in when logs cannot be read; they have no projects.
+      if(!Array.isArray(rows))throw Error('report unavailable');
+      sources[id]={text,rows};
+    }catch{failed.push(id);if(data.sources[id])sources[id]=data.sources[id];}
+  }));
+  if(!current())return;
+  const changed=!data.loaded||failed.join()!==data.failed.join()||Object.keys(sources).join()!==Object.keys(data.sources).join()||Object.keys(sources).some(id=>sources[id]!==data.sources[id]);
+  Object.assign(data,{sources,failed,loaded:true});
+  if(changed){data.version++;data.entries=UsageProjects.entries(ids.filter(id=>sources[id]).map(id=>({id,rows:sources[id].rows})));}
+  if(S.active==='projects')renderProjects();
+}
+function projectsModel(){
+  const data=S.projects,{range}=projectsOptions(),now=new Date(),key=[data.version,range,now.toDateString()].join();
+  if(data.model?.key!==key)data.model={key,...UsageProjects.view(data.entries||[],{range,now})};
+  return data.model;
+}
+// Runs on every dashboard refresh. Redraw only when something shown changed, so
+// an open menu, a half-typed search and the scroll position survive.
+function renderProjects(){
+  if(S.online!==false&&Date.now()-S.projects.at>=60000)refreshProjects();
+  const panel=document.getElementById('panel-projects');
+  const key=JSON.stringify([S.projects.version,S.projects.loaded,new Date().toDateString(),projectsOptions(),S.prefs.providers,S.prefs.icons,S.prefs.iconStyle]);
+  if(S.projects.drawn!==key){S.projects.drawn=key;drawProjects();return;}
+  panel.querySelectorAll('[data-ago]').forEach(el=>{el.textContent=fmtAgo(Number(el.dataset.ago));});
+}
+function projectSum(sum){return !sum.count?'—':sum.known?fmtUsd(sum.cost):sum.cost>0?fmtUsd(sum.cost)+'+':'Unpriced';}
+function projectAxisUsd(v){return v>=1000?'$'+(v/1000).toFixed(v<9950?1:0)+'k':v>=10?'$'+Math.round(v):'$'+v.toFixed(2);}
+function projectSlotLabel(slot){return slot.start===slot.end?`${WEEKDAYS[UsageProjects.weekday(slot.start)]}, ${fmtDay(slot.start)}`:`${fmtDay(slot.start)} – ${fmtDay(slot.end)}`;}
+function projectHourLabel(h){const pad=n=>String(n).padStart(2,'0')+':00';return `${pad(h)}–${pad((h+1)%24)}`;}
+function projectCellClass(sum,scale){return sum.count&&!sum.known&&!sum.cost?'cal-cell unpriced':`cal-cell l${UsageProjects.level(sum.cost,scale)}`;}
+function projectBars(sums,{kind,name,picked,max}){
+  const top=Math.max(...sums.map(s=>s.cost),0);
+  return `<div class="pj-plot${kind==='hour'?' pj-hours':''}${picked==null?'':' picked'}" style="--n:${sums.length};--gap:${sums.length>100?0.5:1}px" tabindex="0" role="group" aria-describedby="tip" aria-label="${kind==='hour'?'Cost by hour. Arrow keys read each hour.':'Cost over time. Arrow keys read each bar; Enter shows its hours.'}" data-plot="${kind}" data-name="${esc(name)}"><span class="pj-max">${top?projectAxisUsd(top):''}</span>${sums.map((s,i)=>`<div class="pj-bar${s.cost?' some':s.count&&!s.known?' unpriced':''}${picked===i?' on':''}" data-tip="${kind}" data-i="${i}"><i${s.cost?` style="height:${(s.cost/top*100).toFixed(1)}%"`:''}></i></div>`).join('')}</div>`;
+}
+// Ticks for a run of days or weeks: weekly dates up to a month, else every
+// (or every second, third…) month start, so labels keep an even rhythm.
+function projectTicks(slots,max){
+  const n=slots.length,byDay=slots[0].start===slots[0].end&&n<=31;
+  const starts=slots.map((slot,i)=>i).filter(i=>byDay?i%7===0:i>0&&slots[i].start.slice(0,7)!==slots[i-1].start.slice(0,7));
+  const step=Math.ceil(starts.length/max);
+  return starts.filter((i,k)=>k%step===0&&i<=n*.955).map(i=>{
+    const {start}=slots[i],date=fmtDay(start);
+    return `<span style="grid-column:${i+1}">${esc(byDay?date:date.split(' ')[0]+(start.slice(5,7)==='01'?` ’${start.slice(2,4)}`:''))}</span>`;
+  }).join('');
+}
+function projectDayAxis(slots){return `<div class="pj-axis" style="--n:${slots.length}" aria-hidden="true">${projectTicks(slots,10)}</div>`;}
+function projectWhen(entries,name){
+  const grid=UsageProjects.grid(entries),scale=UsageProjects.cuts(grid.flat());
+  return `<div class="pj-grid" role="img" aria-label="Cost by weekday and hour">${grid.map((row,d)=>`<span class="d" style="grid-column:1">${WEEKDAYS[d].slice(0,3)}</span>${row.map((s,h)=>`<span class="${projectCellClass(s,scale)}" data-tip="when" data-i="${d*24+h}"></span>`).join('')}`).join('')}${[0,6,12,18].map(h=>`<span class="h" style="grid-row:8;grid-column:${h+2}">${String(h).padStart(2,'0')}:00</span>`).join('')}</div>`;
+}
+function projectSplit(entries,field){
+  const rows=UsageProjects.split(entries,field),total=rows.reduce((n,r)=>n+r.cost,0),top=rows.slice(0,6);
+  if(!rows.length)return '<div class="pj-rest">Nothing recorded</div>';
+  const rest=rows.slice(6);
+  return `<div class="pj-split">${top.map(r=>`<div class="pj-item"><span title="${esc(r.name)}">${esc(r.name)}</span><b>${projectSum(r)}</b><i style="--w:${total>0?(r.cost/total*100).toFixed(1):0}%"></i></div>`).join('')}${rest.length?`<div class="pj-rest">${rest.length} more · ${projectSum(UsageProjects.total(entries.filter(e=>rest.some(r=>r.name===e[field]))))}</div>`:''}</div>`;
+}
+// Shared by the overview (name '') and each opened project.
+function projectDetail(entries,name,period){
+  const picked=S.projectsUi.picked[name]??null,slot=picked==null?null:period.bars[picked];
+  const shown=slot?UsageProjects.within(entries,slot):entries;
+  const sums=UsageProjects.bucket(entries,period,period.barDays,period.bars.length);
+  const day=slot&&slot.start===slot.end,field=name?'model':'project';
+  const active=new Set(entries.map(e=>e.day)).size,total=UsageProjects.total(entries);
+  const average=active&&total.cost?`${fmtUsd(total.cost/active)}${total.known?'':'+'} per active day`:'';
+  return `<div class="pj-detail" data-detail="${esc(name)}"><section><div class="pj-head"><h3>Cost by ${period.barDays===1?'day':'week'}</h3><span>${average}</span></div>${projectBars(sums,{kind:'bar',name,picked})}${projectDayAxis(period.bars)}</section>
+  <section><div class="pj-head"><h3>${day?'By hour':'By weekday and hour'}</h3>${slot?`<span>${esc(projectSlotLabel(slot))}, ${projectSum(UsageProjects.total(shown))}</span><button type="button" class="pj-back" data-back>Whole period</button>`:''}</div>${day?projectBars(UsageProjects.hours(shown),{kind:'hour',name,picked:null})+`<div class="pj-axis" style="--n:24" aria-hidden="true">${[0,6,12,18].map(h=>`<span style="grid-column:${h+1}">${String(h).padStart(2,'0')}:00</span>`).join('')}</div>`:projectWhen(shown,name)}</section>
+  <section><div class="pj-head"><h3>By ${field}</h3></div>${projectSplit(shown,field)}</section></div>`;
+}
+function projectScaleKey(cuts,unit){
+  if(!cuts[2])return '';
+  const [a,b,c]=cuts.map(v=>v<.01?'$0.01':projectAxisUsd(v));
+  return `<span class="pj-key"><span class="cal-cell l1"></span>up to ${a} a ${unit}</span><span class="pj-key"><span class="cal-cell l2"></span>to ${b}</span><span class="pj-key"><span class="cal-cell l3"></span>to ${c}</span><span class="pj-key"><span class="cal-cell l4"></span>more</span>`;
+}
+function projectsHtml(){
+  const data=S.projects,ui=S.projectsUi,options=projectsOptions(),model=projectsModel(),{period,projects}=model;
+  const names=list=>list.map(id=>providerDisplayName(id)).join(' and ');
+  let html='<div class="u-page"><h1 class="pj-title">Projects</h1>';
+  if(data.failed.length)html+=`<p class="small-note" role="status">Could not read ${esc(names(data.failed))} logs${data.failed.some(id=>data.sources[id])?'; showing the last reading':''}.</p>`;
+  if(!data.loaded)return html+'<p class="pj-lead" role="status">Reading local logs…</p></div>';
+  if(!projects.length)return html+'<div class="pj-empty">No projects yet. They appear here once Claude Code, Codex, Gemini CLI or Amp has been used on this machine.</div></div>';
+  const count=status=>projects.filter(p=>p.status===status).length,[,,rangeText]=PROJECT_RANGES.find(([id])=>id===options.range);
+  const total=UsageProjects.total(projects.flatMap(p=>p.entries)),used=projects.filter(p=>p.total.count).length;
+  html+=`<p class="pj-lead"><b>${projectSum(total)}</b> on ${used===projects.length?used:`${used} of ${projects.length}`} project${projects.length===1?'':'s'} over ${rangeText}. ${count('week')} used in the last 7 days, ${count('dormant')} untouched for two months.</p>`;
+  const rows=UsageProjects.select(projects,{...ui,sort:options.sort}),shown=ui.all?rows:rows.slice(0,PROJECT_ROWS);
+  const pill=([id,label,n,title])=>`<button type="button" class="u-seg-btn${ui.status===id?' active':''}" data-status="${id}" aria-pressed="${ui.status===id}" title="${title}">${label}<span>${n}</span></button>`;
+  html+=`<div class="pj-toolbar"><input type="search" id="projects-search" placeholder="Find a project" aria-label="Find a project" value="${esc(ui.query)}"><div class="u-seg" role="group" aria-label="Last used">${[['all','All',projects.length,'Every project'],['week','This week',count('week'),'Used in the last 7 days'],['quiet','Quiet',count('quiet'),'Last used 7 to 60 days ago'],['dormant','Dormant',count('dormant'),'Not used for more than 60 days']].map(pill).join('')}</div>
+  <div class="pj-end">${segmented('range',options.range,PROJECT_RANGES)}<select id="projects-sort" aria-label="Sort projects">${[['cost','Highest cost'],['used','Last used'],['name','Name']].map(([id,label])=>selectOption(id,label,options.sort)).join('')}</select></div></div>`;
+  if(!rows.length)return html+'<div class="pj-empty">No project matches.</div></div>';
+  html+=`<div class="pj-all">${projectDetail(rows.flatMap(p=>p.entries),'',period)}</div>`;
+  const n=period.cells.length;
+  const unit=period.cellDays===1?'day':'week';
+  html+=`<div class="pj-keys">${projectScaleKey(model.cuts,unit)}${total.known?'':'<span class="pj-key"><span class="cal-cell unpriced"></span>no known price</span>'}</div>`;
+  html+=`<table class="pj-table"><thead><tr><th scope="col">Project</th><th scope="col"><div class="pj-months" style="--n:${n}" aria-label="Cost per ${unit}">${projectTicks(period.cells,10)}</div></th><th scope="col">Last 7 days</th><th scope="col">${esc(PROJECT_RANGES.find(([id])=>id===options.range)[1])}</th><th scope="col">Last used</th></tr></thead><tbody>`;
+  for(const p of shown){
+    const open=ui.open===p.name,models=UsageProjects.split(p.entries,'model').slice(0,2).map(m=>m.name);
+    html+=`<tr class="pj-row" data-name="${esc(p.name)}"><td><button type="button" class="pj-name" aria-expanded="${open}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg><span><b title="${esc(p.name)}">${esc(p.name)}</b><small>${esc([p.sources.map(id=>providerDisplayName(id)).join(', '),...models].join(' · '))}</small></span></button></td>
+    <td><div class="pj-strip" style="--n:${n}">${p.cells.map((s,i)=>`<span class="${projectCellClass(s,model.cuts)}" data-tip="cell" data-i="${i}"></span>`).join('')}</div></td>
+    <td${p.week.count?'':' class="pj-none"'}>${projectSum(p.week)}</td><td class="${p.total.count?'pj-cost':'pj-none'}">${projectSum(p.total)}</td><td data-ago="${p.last}" title="${esc(new Date(p.last).toLocaleString())}">${fmtAgo(p.last)}</td></tr>`;
+    if(open)html+=`<tr class="pj-open"><td colspan="5">${p.total.count?projectDetail(p.entries,p.name,period):`<span class="pj-rest">Nothing recorded over ${rangeText}. Choose a longer range.</span>`}</td></tr>`;
+  }
+  html+=`</tbody></table><div class="pj-foot"><span>Estimated at API rates from ${esc(names(Object.keys(data.sources)))} logs, in ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone||'local')} time.${total.known?'':' A + means some usage has no known price.'}</span>${rows.length>PROJECT_ROWS?`<button type="button" class="action-btn" data-all>${ui.all?'Show fewer':`Show all ${rows.length}`}</button>`:''}</div>`;
+  return html+'</div>';
+}
+function drawProjects(){
+  const panel=document.getElementById('panel-projects'),ui=S.projectsUi,focused=typeof document.activeElement==='object'&&panel.contains(document.activeElement)?document.activeElement:null;
+  const search=focused?.id==='projects-search'?[focused.selectionStart,focused.selectionEnd]:null;
+  // Find the same control again after the redraw.
+  const rowName=focused?.closest?.('.pj-row')?.dataset.name;
+  const plot=focused?.dataset.plot&&focused.dataset.name,attribute=['status','set'].find(k=>focused?.dataset[k]);
+  const value=attribute&&(attribute==='set'?`[data-set="range"][data-value="${focused.dataset.value}"]`:`[data-status="${focused.dataset.status}"]`);
+  hideDetail(true);
+  panel.innerHTML=projectsHtml();
+  const again=search||focused?.id?panel.querySelector('#'+focused.id):rowName!=null?[...panel.querySelectorAll('.pj-row')].find(r=>r.dataset.name===rowName)?.querySelector('.pj-name'):plot!=null?[...panel.querySelectorAll('[data-plot="bar"]')].find(p=>p.dataset.name===plot):value?panel.querySelector(value):focused?.matches('[data-all]')?panel.querySelector('[data-all]'):null;
+  again?.focus({preventScroll:true});if(search)again?.setSelectionRange(...search);
+  wireProjects(panel,ui);
+}
+function setProjectsOption(key,value){
+  if(key==='range')S.projectsUi.picked={};
+  S.prefs.projects={...projectsOptions(),[key]:value};savePrefs();drawProjects();
+}
+function projectTip(target){
+  const model=projectsModel(),{period}=model,i=Number(target.dataset.i),kind=target.dataset.tip;
+  const row=target.closest('.pj-row'),name=row?row.dataset.name:target.closest('.pj-detail').dataset.detail;
+  const rows=name?model.projects.filter(p=>p.name===name):UsageProjects.select(model.projects,{...S.projectsUi,sort:'cost'});
+  let entries=rows.flatMap(p=>p.entries),title;
+  if(kind==='cell'||kind==='bar'){const slot=period[kind==='cell'?'cells':'bars'][i];entries=UsageProjects.within(entries,slot);title=projectSlotLabel(slot);}
+  else{
+    const picked=S.projectsUi.picked[name];
+    if(picked!=null)entries=UsageProjects.within(entries,period.bars[picked]);
+    entries=entries.filter(e=>e.hour===i%24&&(kind==='hour'||UsageProjects.weekday(e.day)===Math.floor(i/24)));
+    title=(kind==='when'?WEEKDAYS[Math.floor(i/24)]+'s, ':'')+projectHourLabel(i%24);
+  }
+  const sum=UsageProjects.total(entries);
+  if(!sum.count)return {title,headline:{value:'No usage'}};
+  const parts=UsageProjects.split(entries,name?'model':'project'),top=parts.slice(0,5);
+  return {title,headline:{value:projectSum(sum),sub:`${fmtTok(sum.tokens)} tokens`},
+    summary:[...top.map(p=>[p.name,projectSum(p)]),...(parts.length>5?[[`${parts.length-5} more`,projectSum(parts.slice(5).reduce((a,p)=>({cost:a.cost+p.cost,known:a.known&&p.known,count:1}),{cost:0,known:true}))]]:[])]};
+}
+function wireProjects(panel,ui){
+  let hovered=null;
+  const pick=(name,i)=>{ui.picked[name]=ui.picked[name]===i?undefined:i;drawProjects();};
+  panel.onclick=event=>{
+    const at=selector=>event.target.closest?.(selector),detail=at('.pj-detail')?.dataset.detail;
+    if(at('[data-status]')){Object.assign(ui,{status:at('[data-status]').dataset.status,picked:{},all:false});drawProjects();}
+    else if(at('[data-set]'))setProjectsOption('range',at('[data-set]').dataset.value);
+    else if(at('[data-all]')){ui.all=!ui.all;drawProjects();}
+    else if(at('[data-back]')){ui.picked[detail]=undefined;drawProjects();}
+    else if(at('[data-tip="bar"]'))pick(detail,Number(at('[data-tip="bar"]').dataset.i));
+    else if(at('.pj-row')){const name=at('.pj-row').dataset.name;ui.open=ui.open===name?null:name;drawProjects();}
+  };
+  const search=panel.querySelector('#projects-search');
+  if(search)search.oninput=()=>{ui.query=search.value;ui.picked={};drawProjects();};
+  const sort=panel.querySelector('#projects-sort');
+  if(sort)sort.onchange=()=>setProjectsOption('sort',sort.value);
+  panel.onmousemove=event=>{
+    const target=event.target.closest?.('[data-tip]');
+    if(target===hovered){if(target)positionTooltip(event.clientX,event.clientY);return;}
+    hovered=target;
+    if(target)showDetail(projectTip(target),event.clientX,event.clientY);else hideDetail();
+  };
+  panel.onmouseleave=()=>{hovered=null;hideDetail();};
+  panel.querySelectorAll('[data-plot]').forEach(plot=>{
+    const bars=[...plot.querySelectorAll('.pj-bar')];
+    let index=Math.max(0,bars.findIndex(b=>b.classList.contains('on')));
+    if(!plot.querySelector('.on'))index=Math.max(0,bars.findLastIndex(b=>b.classList.contains('some')));
+    const read=()=>{plot.querySelector('.at')?.classList.remove('at');bars[index].classList.add('at');const box=bars[index].getBoundingClientRect();showDetail(projectTip(bars[index]),box.right,box.top+box.height/2);};
+    plot.onfocus=()=>{if(plot.matches(':focus-visible'))read();};
+    plot.onblur=()=>{plot.querySelector('.at')?.classList.remove('at');hideDetail();};
+    plot.onkeydown=event=>{
+      const step={ArrowLeft:-1,ArrowRight:1}[event.key];
+      if(step||event.key==='Home'||event.key==='End'){event.preventDefault();index=step?Math.max(0,Math.min(bars.length-1,index+step)):event.key==='Home'?0:bars.length-1;read();}
+      else if(event.key==='Enter'&&plot.dataset.plot==='bar'){event.preventDefault();pick(plot.dataset.name,index);}
+      else if(event.key==='Escape')hideDetail(true);
+    };
+  });
 }
 
 // Local-log extras over the headline's provider-days, with coverage so a
