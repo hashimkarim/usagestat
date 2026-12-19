@@ -775,6 +775,9 @@ mod tests {
     fn bundled_catalog_reproduces_the_previous_rate_table_exactly() {
         let catalog = Catalog::merge(&[("bundled", &bundled())]);
         let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        // The day the catalog replaced the table. A later price change adds a
+        // dated period, so usage up to this day must keep the old rates.
+        let replaced = chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
         // Models added after the old table are covered by the catalog tests.
         let previous: Vec<String> =
             catalog.models.keys().filter(|id| legacy(id).is_some()).cloned().collect();
@@ -792,7 +795,7 @@ mod tests {
         }
         ids.extend(["gpt-5.4-mini-x", "claude-sonnet-5-5-foo", "gpt-6", "claude"].map(String::from));
         for id in ids {
-            let new = catalog.rates(&id, today());
+            let new = catalog.rates(&id, replaced);
             let old = legacy(&id);
             assert_eq!(new.is_some(), old.is_some(), "{id}");
             let (Some(new), Some(old)) = (new, old) else { continue };
