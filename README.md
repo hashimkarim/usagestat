@@ -460,6 +460,13 @@ and tags are unchanged.
 See [dashboard settings](docs/dashboard-settings.md) and
 [automatic service updates](docs/installation.md#automatic-updates-on-fedora).
 
+### Usage on another computer
+
+A computer without agents, such as a laptop, can show the usage of one that has them,
+over HTTPS and with a token. Several agent machines can report to the same hub, which
+shows each Claude and Codex account once and adds up costs. See
+[remote hub](docs/remote-hub.md).
+
 ### Event hooks
 
 The daemon can run a command or POST a JSON webhook when a quota crosses a
@@ -530,6 +537,8 @@ Endpoints in the source checkout:
   `GET /v1/local-usage/:source/whatif?model=…&days=…&from=…`
 - `GET /v1/local-usage/:source/recent` (the last month in local days, from memory)
 - `GET /metrics` (Prometheus; see the [Grafana dashboard](docs/grafana/README.md))
+- `GET /v1/hub/snapshot` and `PUT /v1/hub/report` (opt-in, token required; see the
+  [remote hub](docs/remote-hub.md))
 - `GET /v0/management/quota-scheduler/status` (opt-in, management key required)
 
 See [CLI documentation](docs/cli.md) for usage/history exports and daemon controls.

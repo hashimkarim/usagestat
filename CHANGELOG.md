@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- See your usage on a computer that runs no agents: `usagestat hub token add <name> --role read` lets one computer read this machine's limits and costs at `/v1/hub/snapshot` through your HTTPS proxy. Other agent machines can report to the same hub with `usagestat hub connect <url>`; a Claude or Codex account used on several machines shows once, with its newest limits, and log costs are added up. Off until you create a token. See `docs/remote-hub.md`.
+- Two or more named Claude, Codex, Gemini or Amp sources without a plain one now get their local logs summarized.
+
 ## 2.5.0 - 2026-12-19
 
 - The dashboard has a Projects tab: cost for every project across Claude Code, Codex, Gemini CLI and Amp, with a weekly activity strip, the last 7 days and when it was last used. Open a project for its cost by day, by weekday and hour, and by model; choose a day to see it hour by hour. Search, filter by this week, quiet or dormant, and cover 30 days to all time. Days and hours are in the browser's time zone, and amounts are API-rate estimates.

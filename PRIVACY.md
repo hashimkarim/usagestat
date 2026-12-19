@@ -1,6 +1,6 @@
 # UsageStat privacy policy
 
-Effective date: 26 October 2026.
+Effective date: 19 December 2026.
 
 This policy applies to the UsageStat (`usagestat`) CLI, daemon, bundled provider
 plugins and local dashboard, including the `HashimKarim.UsageStat.Alpha` Windows
@@ -72,6 +72,16 @@ responses, tool payloads and credentials. Disable forwarding in its configuratio
 to stop future delivery. This does not delete records already delivered to
 another system, which is controlled by that system's operator.
 
+If you connect this machine to a remote hub with `usagestat hub connect`, the daemon
+sends it a report every five minutes, to the address you gave and nowhere else. A
+report holds the readings of your enabled providers as UsageStat displays them
+(names, plans, limits, reset times, messages), daily token counts and costs from local
+logs, and for Claude and Codex a hash of the account and organization or workspace
+IDs, so that the hub can tell which machines share an account. Such a hash is a
+pseudonym, not anonymous. Reports exclude credentials, prompts, session identifiers,
+project names and paths, except where a provider's own displayed text contains them,
+such as an account email. `usagestat hub disconnect` stops it.
+
 Downloading releases, installing/updating packages, following provider links and
 opening this policy can contact GitHub, package registries or provider websites.
 Those services process requests under their own policies. Package-manager or
@@ -126,6 +136,11 @@ of those credentials does not protect every general read route. Account usage
 and history returned by general routes can themselves be sensitive even where
 raw saved credential fields are not returned.
 
+The optional remote hub routes under `/v1/hub/` answer only to tokens you create with
+`usagestat hub token add`, and only while the daemon listens on loopback. A read token
+shows its holder the displayed usage of the hub and of every machine that reports to
+it. The hub stores token hashes, not tokens.
+
 ## Retention and deletion
 
 General snapshots, polling history, saved daily/model summaries, configuration
@@ -135,6 +150,11 @@ removing a provider configuration or uninstalling the package does not erase
 saved history. Removing original transcripts does not erase summaries already
 retained by UsageStat. Deleted caches can be rebuilt while collection still has
 access to their original sources.
+
+A hub keeps one file for each reporting machine, with its latest report, in the `hub`
+folder of the data directory. It stops showing usage older than 30 days, and deletes a
+machine's file once its token has been removed. The hub's own file stays until you
+delete it.
 
 Optional SDK run ingestion has its own expiry/retention rules (30 days by
 default, configurable by the operator, and shortened by an event's explicit
