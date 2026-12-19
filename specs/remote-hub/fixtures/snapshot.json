@@ -1,0 +1,323 @@
+{
+  "schema": "usagestat.hub.v1",
+  "generatedAt": "2026-12-19T16:30:00Z",
+  "hub": {
+    "name": "hub",
+    "version": "0.0.0-fixture"
+  },
+  "machines": [
+    {
+      "id": "hub",
+      "name": "hub",
+      "lastReportAt": "2026-12-19T16:30:00Z",
+      "stale": false,
+      "hub": true
+    },
+    {
+      "id": "agent-1",
+      "name": "agent-1",
+      "lastReportAt": "2026-12-19T16:28:00Z",
+      "stale": false,
+      "hub": false
+    },
+    {
+      "id": "agent-2",
+      "name": "agent-2",
+      "lastReportAt": "2026-12-19T12:10:00Z",
+      "stale": true,
+      "hub": false
+    }
+  ],
+  "providers": [
+    {
+      "key": "claude:a-8cee26579afd",
+      "providerId": "claude",
+      "displayName": "Claude (Max)",
+      "machines": [
+        "hub",
+        "agent-1"
+      ],
+      "stale": false,
+      "statusPageUrl": "https://status.anthropic.com/",
+      "usageDashboardUrl": "https://claude.ai/settings/usage",
+      "snapshot": {
+        "providerId": "claude",
+        "displayName": "Claude (Max)",
+        "metrics": [
+          {
+            "type": "progress",
+            "label": "Session",
+            "used": 42,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2026-12-19T19:00:00Z",
+            "periodDurationMs": 18000000,
+            "id": "Session"
+          },
+          {
+            "type": "progress",
+            "label": "Weekly",
+            "used": 61,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2026-12-23T08:00:00Z",
+            "periodDurationMs": 604800000,
+            "id": "Weekly"
+          }
+        ],
+        "fetchedAt": "2026-12-19T16:27:00Z",
+        "statusPageUrl": "https://status.anthropic.com/",
+        "pace": null,
+        "state": "ready",
+        "plan": "Max",
+        "resetWindows": []
+      }
+    },
+    {
+      "key": "claude:a-7fb7c56a7d88",
+      "providerId": "claude",
+      "displayName": "Claude (Team)",
+      "machines": [
+        "agent-1"
+      ],
+      "stale": false,
+      "statusPageUrl": "https://status.anthropic.com/",
+      "usageDashboardUrl": "https://claude.ai/settings/usage",
+      "snapshot": {
+        "providerId": "claude",
+        "displayName": "Claude (Team)",
+        "metrics": [
+          {
+            "type": "progress",
+            "label": "Session",
+            "used": 8,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2026-12-19T19:00:00Z",
+            "periodDurationMs": 18000000,
+            "id": "Session"
+          },
+          {
+            "type": "progress",
+            "label": "Weekly",
+            "used": 19,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2026-12-23T08:00:00Z",
+            "periodDurationMs": 604800000,
+            "id": "Weekly"
+          }
+        ],
+        "fetchedAt": "2026-12-19T16:27:00Z",
+        "statusPageUrl": "https://status.anthropic.com/",
+        "pace": null,
+        "state": "ready",
+        "plan": "Team",
+        "resetWindows": []
+      }
+    },
+    {
+      "key": "codex:a-9b0de9e08ac4",
+      "providerId": "codex",
+      "displayName": "Codex",
+      "machines": [
+        "agent-1"
+      ],
+      "stale": false,
+      "statusPageUrl": "https://status.openai.com/",
+      "usageDashboardUrl": null,
+      "snapshot": {
+        "providerId": "codex",
+        "displayName": "Codex",
+        "metrics": [
+          {
+            "type": "progress",
+            "label": "Weekly",
+            "used": 12,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2026-12-22T10:00:00Z",
+            "periodDurationMs": 604800000,
+            "id": "Weekly"
+          },
+          {
+            "type": "text",
+            "label": "Rate Limit Resets",
+            "value": "2 available"
+          }
+        ],
+        "fetchedAt": "2026-12-19T16:28:00Z",
+        "statusPageUrl": "https://status.openai.com/",
+        "pace": null,
+        "state": "ready",
+        "plan": "Pro",
+        "resetWindows": []
+      }
+    },
+    {
+      "key": "copilot:m-agent-2-3ea125d0",
+      "providerId": "copilot",
+      "displayName": "GitHub Copilot",
+      "machines": [
+        "agent-2"
+      ],
+      "stale": true,
+      "statusPageUrl": null,
+      "usageDashboardUrl": null,
+      "snapshot": {
+        "providerId": "copilot",
+        "displayName": "GitHub Copilot",
+        "metrics": [
+          {
+            "type": "progress",
+            "label": "Credits",
+            "used": 30,
+            "limit": 100,
+            "format": {
+              "kind": "percent"
+            },
+            "resetsAt": "2027-01-01T00:00:00Z",
+            "periodDurationMs": 2678400000,
+            "id": "Credits"
+          }
+        ],
+        "fetchedAt": "2026-12-19T12:09:00Z",
+        "statusPageUrl": null,
+        "pace": null,
+        "state": "ready",
+        "resetWindows": []
+      }
+    },
+    {
+      "key": "openrouter:m-hub-7f871cbf",
+      "providerId": "openrouter",
+      "displayName": "OpenRouter",
+      "machines": [
+        "hub"
+      ],
+      "stale": false,
+      "statusPageUrl": null,
+      "usageDashboardUrl": null,
+      "snapshot": {
+        "providerId": "openrouter",
+        "displayName": "OpenRouter",
+        "metrics": [
+          {
+            "type": "badge",
+            "label": "Error",
+            "text": "missing-auth: Add an API key",
+            "color": "red"
+          }
+        ],
+        "fetchedAt": "2026-12-19T16:29:00Z",
+        "statusPageUrl": null,
+        "pace": null,
+        "state": "missing-auth",
+        "resetWindows": [],
+        "source": "error"
+      }
+    }
+  ],
+  "costs": {
+    "claude": {
+      "provider": "claude",
+      "currency": "USD",
+      "period": "30",
+      "periodDays": 30,
+      "timeZone": "UTC",
+      "machines": [
+        "hub",
+        "agent-1"
+      ],
+      "daily": [
+        {
+          "date": "2026-12-18",
+          "inputTokens": 9000,
+          "outputTokens": 400000,
+          "cacheReadTokens": 8000000,
+          "cacheCreationTokens": 300000,
+          "reasoningOutputTokens": 0,
+          "modelBreakdowns": [],
+          "totalTokens": 8709000,
+          "totalCost": 21.4,
+          "tokensKnown": true,
+          "costKnown": true,
+          "requests": null
+        },
+        {
+          "date": "2026-12-19",
+          "inputTokens": 5000,
+          "outputTokens": 210000,
+          "cacheReadTokens": 4100000,
+          "cacheCreationTokens": 150000,
+          "reasoningOutputTokens": 0,
+          "modelBreakdowns": [],
+          "totalTokens": 4465000,
+          "totalCost": 11.05,
+          "tokensKnown": true,
+          "costKnown": true,
+          "requests": null
+        }
+      ],
+      "totals": {
+        "inputTokens": 14000,
+        "outputTokens": 610000,
+        "cacheReadTokens": 12100000,
+        "cacheCreationTokens": 450000,
+        "reasoningOutputTokens": 0,
+        "totalTokens": 13174000,
+        "totalCost": 32.45,
+        "tokensKnown": true,
+        "costKnown": true
+      }
+    },
+    "codex": {
+      "provider": "codex",
+      "currency": "USD",
+      "period": "30",
+      "periodDays": 30,
+      "timeZone": "UTC",
+      "machines": [
+        "agent-1",
+        "agent-2"
+      ],
+      "daily": [
+        {
+          "date": "2026-12-19",
+          "inputTokens": 120000,
+          "outputTokens": 30000,
+          "cacheReadTokens": 900000,
+          "cacheCreationTokens": 0,
+          "reasoningOutputTokens": 0,
+          "modelBreakdowns": [],
+          "totalTokens": 1050000,
+          "totalCost": 1.8,
+          "tokensKnown": false,
+          "costKnown": false,
+          "requests": null
+        }
+      ],
+      "totals": {
+        "inputTokens": 120000,
+        "outputTokens": 30000,
+        "cacheReadTokens": 900000,
+        "cacheCreationTokens": 0,
+        "reasoningOutputTokens": 0,
+        "totalTokens": 1050000,
+        "totalCost": 1.8,
+        "tokensKnown": false,
+        "costKnown": false
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+# 6. Setup guide and release
+
+**Unlocks:** someone can set this up without reading the code.
+
+**Build:** `docs/remote-hub.md` with both scenarios, a Tailscale Serve and a Caddy
+example that publish only `/v1/hub/`, token removal, and the known limits,
+including shared log folders and giving each
+short-lived container its own machine name. Update `PRIVACY.md` for what reports contain and
+where the hub stores it, plus both READMEs and changelogs. The bar's guide links
+here instead of repeating it.
+
+**Order:** release the daemon first, then the bar. Until then the bar's hub
+setting would point at a server that does not exist. After the daemon release,
+update the website and confirm installed daemons run the new version.
+
+**Verify:**
+- Follow the guide on a clean hub, agent machine and laptop.
+- From another device, confirm that `/v1/usage`, `/dashboard` and `/v1/settings`
+  are unreachable through both proxy examples.
+- Remove a token and confirm that the laptop reports it.
+
+**Ask the user before** publishing either release.
