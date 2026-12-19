@@ -3,9 +3,10 @@ use chrono::{DateTime, Utc};
 use rquickjs::{
     Array, Context, Ctx, Object, Runtime, Value, context::EvalOptions, promise::MaybePromise,
 };
+use std::sync::{Arc, Mutex};
 use usagestat_core::{
     BarChartPoint, LoadedProvider, MetricLine, ProbeTrigger, ProgressFormat, ProviderConfig,
-    ProviderManifest, UsageSnapshot, paths,
+    ProviderManifest, UsageSnapshot, hub, paths,
 };
 
 /// Probe as a scheduled collection. See [`probe_provider_with_trigger`].
@@ -30,8 +31,20 @@ pub fn probe_provider_with_trigger(
     provider_config: Option<&ProviderConfig>,
     trigger: ProbeTrigger,
 ) -> UsageSnapshot {
-    let mut snapshot = if source_mode == "custom" {
-        probe_custom(provider, provider_config)
+    probe_provider_recorded(provider, source_mode, provider_config, trigger).0
+}
+
+/// Also returns what a remote hub needs to know about the reading: whose limit
+/// it is and which lines came from local logs. The record is private; a
+/// snapshot alone is safe on the daemon's open routes.
+pub fn probe_provider_recorded(
+    provider: &LoadedProvider,
+    source_mode: &str,
+    provider_config: Option<&ProviderConfig>,
+    trigger: ProbeTrigger,
+) -> (UsageSnapshot, hub::ReadingRecord) {
+    let (mut snapshot, record) = if source_mode == "custom" {
+        (probe_custom(provider, provider_config), Default::default())
     } else {
         probe_native(provider, source_mode, provider_config, trigger)
     };
@@ -43,7 +56,7 @@ pub fn probe_provider_with_trigger(
             snapshot.display_name = name.clone();
         }
     }
-    snapshot
+    (snapshot, record)
 }
 
 fn probe_custom(provider: &LoadedProvider, config: Option<&ProviderConfig>) -> UsageSnapshot {
@@ -119,21 +132,23 @@ fn probe_native(
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
     trigger: ProbeTrigger,
-) -> UsageSnapshot {
+) -> (UsageSnapshot, hub::ReadingRecord) {
     if let Some(error) = provider.manifest.check_mode(source_mode) {
-        return UsageSnapshot::error(
+        let snapshot = UsageSnapshot::error(
             provider.manifest.id.clone(),
             provider.manifest.name.clone(),
             format!("unsupported: {error}"),
         );
+        return (snapshot, Default::default());
     }
 
     let fallback = || {
-        UsageSnapshot::error(
+        let snapshot = UsageSnapshot::error(
             provider.manifest.id.clone(),
             provider.manifest.name.clone(),
             "plugin runtime error",
-        )
+        );
+        (snapshot, hub::ReadingRecord::default())
     };
 
     let Ok(rt) = Runtime::new() else {
@@ -152,17 +167,27 @@ fn probe_native(
         return fallback();
     };
 
-    ctx.with(|ctx| {
-        run_in_context(ctx, provider, source_mode, provider_config, trigger).unwrap_or_else(
-            |message| {
-                UsageSnapshot::error(
-                    provider.manifest.id.clone(),
-                    provider.manifest.name.clone(),
-                    message,
-                )
-            },
+    // A probe that fails after finding its login still reports whose it is.
+    let record = Arc::new(Mutex::new(hub::ReadingRecord::default()));
+    let snapshot = ctx.with(|ctx| {
+        run_in_context(
+            ctx,
+            provider,
+            source_mode,
+            provider_config,
+            trigger,
+            &record,
         )
-    })
+        .unwrap_or_else(|message| {
+            UsageSnapshot::error(
+                provider.manifest.id.clone(),
+                provider.manifest.name.clone(),
+                message,
+            )
+        })
+    });
+    let record = std::mem::take(&mut *record.lock().expect("reading record poisoned"));
+    (snapshot, record)
 }
 
 fn run_in_context(
@@ -171,6 +196,7 @@ fn run_in_context(
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
     trigger: ProbeTrigger,
+    record: &Arc<Mutex<hub::ReadingRecord>>,
 ) -> Result<UsageSnapshot, String> {
     inject_context(
         &ctx,
@@ -178,6 +204,7 @@ fn run_in_context(
         source_mode,
         provider_config,
         trigger,
+        record,
     )
     .map_err(|_| "host api injection failed".to_string())?;
 
@@ -215,7 +242,8 @@ fn run_in_context(
         .unwrap_or_else(|_| provider.manifest.name.clone());
     let source = result.get::<_, String>("source").ok();
     let plan = result.get::<_, String>("plan").ok();
-    let metrics = parse_metrics(&result)?;
+    let (metrics, lines) = parse_metrics(&result)?;
+    record.lock().expect("reading record poisoned").lines = lines;
     let now = Utc::now();
     let fetched_at = result
         .get::<_, String>("fetchedAt")
@@ -318,6 +346,7 @@ fn inject_context(
     source_mode: &str,
     provider_config: Option<&ProviderConfig>,
     trigger: ProbeTrigger,
+    record: &Arc<Mutex<hub::ReadingRecord>>,
 ) -> rquickjs::Result<()> {
     let globals = ctx.globals();
     let app = Object::new(ctx.clone())?;
@@ -402,16 +431,19 @@ fn inject_context(
             .unwrap_or(&manifest.id),
         provider_config,
         trigger,
+        record,
     )?;
     Ok(())
 }
 
-fn parse_metrics(result: &Object<'_>) -> Result<Vec<MetricLine>, String> {
+/// The lines, and for each one its private notes for the hub.
+fn parse_metrics(result: &Object<'_>) -> Result<(Vec<MetricLine>, Vec<hub::LineNote>), String> {
     let lines: Array = result
         .get("metrics")
         .or_else(|_| result.get("lines"))
         .map_err(|_| "missing metrics".to_string())?;
     let mut out = Vec::new();
+    let mut notes = Vec::new();
 
     for idx in 0..lines.len() {
         let line: Object = lines
@@ -458,9 +490,14 @@ fn parse_metrics(result: &Object<'_>) -> Result<Vec<MetricLine>, String> {
                 "unknown metric type at index {idx}: {line_type}"
             ))),
         }
+        let note = hub::LineNote {
+            id: line.get::<_, String>("id").ok(),
+            estimated: line.get::<_, bool>("estimated").unwrap_or(false),
+        };
+        notes.resize(out.len(), note);
     }
 
-    Ok(out)
+    Ok((out, notes))
 }
 
 const MAX_BAR_CHART_POINTS: usize = 366;
@@ -615,6 +652,59 @@ mod provider_sync_tests {
             MetricLine::Badge { text, .. } => text,
             _ => panic!("expected error badge: {snapshot:?}"),
         }
+    }
+
+    #[test]
+    fn readings_carry_private_notes_that_the_snapshot_does_not() {
+        let script = |tail: &str| {
+            format!(
+                "globalThis.__usagestat_plugin = {{probe(ctx) {{
+                   const key = ctx.host.account.key(['account-part', 'org-part']);
+                   ctx.host.account.use(null, 'login');
+                   ctx.host.account.use(key, 'login');
+                   {tail}
+                   const today = ctx.line.text({{label: 'Today', value: '$1'}});
+                   today.estimated = true;
+                   return {{lines: [
+                     ctx.line.progress({{id: 'fable:primary', label: 'Fable', used: 1, limit: 100, format: {{kind: 'percent'}}}}),
+                     today]}};
+                 }}}};"
+            )
+        };
+        let (snapshot, record) =
+            probe_provider_recorded(&fixture(&script("")), "auto", None, ProbeTrigger::Scheduled);
+        assert_eq!(
+            record.account_key,
+            hub::account_key("runtime-test", &["account-part", "org-part"])
+        );
+        assert_eq!(record.lines.len(), snapshot.metrics.len());
+        assert_eq!(record.lines[0].id.as_deref(), Some("fable:primary"));
+        assert!(!record.lines[0].estimated && record.lines[1].estimated);
+        let public = serde_json::to_string(&snapshot).unwrap();
+        let private = serde_json::to_string(&record).unwrap();
+        for secret in ["account-part", "org-part", "login\""] {
+            assert!(!public.contains(secret) && !private.contains(secret));
+        }
+        assert!(!public.contains(record.account_key.as_deref().unwrap()));
+        assert!(!public.contains("estimated") && !public.contains("fable:primary"));
+
+        // A probe that fails after finding its login still says whose it was.
+        let (snapshot, failed) = probe_provider_recorded(
+            &fixture(&script("throw new Error('offline');")),
+            "auto",
+            None,
+            ProbeTrigger::Scheduled,
+        );
+        assert_eq!(snapshot.source.as_deref(), Some("error"));
+        assert_eq!(failed.account_key, record.account_key);
+        let (_, unknown) = probe_provider_recorded(
+            &fixture(&script("ctx.host.account.use(undefined, 'login');")),
+            "auto",
+            None,
+            ProbeTrigger::Scheduled,
+        );
+        assert_eq!(unknown.account_key, None);
+        assert_eq!(unknown.credential, record.credential);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod config;
 pub mod credentials;
 pub mod daemon_settings;
 pub mod hooks;
+pub mod hub;
 pub mod manifest;
 pub mod model;
 pub mod normalized;

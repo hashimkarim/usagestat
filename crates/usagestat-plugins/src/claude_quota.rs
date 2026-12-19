@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use usagestat_core::{paths, process, storage};
+use usagestat_core::{hub, paths, process, storage};
 
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_LINE: usize = 256 * 1024;
@@ -162,6 +162,10 @@ impl Profile {
                     org == self.organization || self.organization_name.as_deref() == Some(org)
                 })
             && account.get("apiProvider").and_then(Value::as_str) == Some("firstParty")
+    }
+
+    fn account_key(&self) -> Option<String> {
+        hub::account_key("claude", &[&self.account_uuid, &self.organization])
     }
 
     fn cache_path(&self) -> Option<PathBuf> {
@@ -356,6 +360,13 @@ pub(crate) fn read(expected_token_hash: &str, organization: Option<&str>) -> Opt
         return None;
     }
     profile_reading(&profile, Utc::now().timestamp_millis())
+}
+
+/// The signed-in profile's account key, if it owns this access token.
+pub(crate) fn account_key(expected_token_hash: &str) -> Option<String> {
+    Profile::load()
+        .filter(|profile| profile.token_hash == expected_token_hash)?
+        .account_key()
 }
 
 fn store_observations(profile: &Profile, updates: Observations, now: i64) -> io::Result<()> {

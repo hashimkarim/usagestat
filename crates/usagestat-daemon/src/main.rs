@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use usagestat_plugins::{discover_providers, probe_provider_with_trigger};
+use usagestat_plugins::{discover_providers, probe_provider_recorded};
 
 mod amp_usage;
 mod cliproxy;
@@ -413,9 +413,10 @@ fn start_poller(
                     let token = usagestat_core::process::CancellationToken::with_interrupt(Some(
                         Arc::clone(&shutdown),
                     ));
-                    let snapshot = usagestat_core::process::with_cancellation(token, || {
-                        probe_provider_with_trigger(provider, source, configured, trigger)
-                    });
+                    let (snapshot, reading) =
+                        usagestat_core::process::with_cancellation(token, || {
+                            probe_provider_recorded(provider, source, configured, trigger)
+                        });
                     if shutdown.load(Ordering::SeqCst) {
                         break;
                     }
@@ -423,7 +424,7 @@ fn start_poller(
                     hooks.observe(&provider.manifest.id, &snapshot, Utc::now());
                     let record = history_record_from_snapshot(&snapshot);
                     let mut guard = state.lock().expect("app state poisoned");
-                    guard.cache.upsert(snapshot);
+                    guard.cache.upsert_recorded(snapshot, reading);
                     if let Err(e) = guard.cache.save(&cache_path) {
                         log::warn!("failed to save usage cache: {e}");
                     }

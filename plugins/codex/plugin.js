@@ -682,9 +682,27 @@
     }))
   }
 
+  // Names the ChatGPT user and workspace whose limit this is, from the stored ID
+  // token. Members of a workspace have separate limits, so both are needed, and the
+  // token must name the same workspace as the credentials used for the reading.
+  function useAccount(ctx, auth) {
+    const host = ctx.host.account
+    if (!host || !auth.tokens) return
+    const claims = (token) => {
+      const payload = ctx.jwt && ctx.jwt.decodePayload(token)
+      return payload && payload["https://api.openai.com/auth"] || {}
+    }
+    const id = claims(auth.tokens.id_token)
+    const workspaces = [auth.tokens.account_id, claims(auth.tokens.access_token).chatgpt_account_id].filter(Boolean)
+    const same = workspaces.length > 0 && workspaces.every((workspace) => workspace === id.chatgpt_account_id)
+    const key = same && typeof id.chatgpt_user_id === "string" ? host.key([id.chatgpt_account_id, id.chatgpt_user_id]) : null
+    host.use(key || null, String(auth.tokens.id_token || auth.tokens.access_token))
+  }
+
   function probeWithAuthState(ctx, initialAuthState) {
     let authState = initialAuthState
     let auth = authState.auth
+    useAccount(ctx, auth)
 
     if (auth.tokens && auth.tokens.access_token) {
       const nowMs = Date.now()
@@ -698,6 +716,7 @@
         if (reload.status === "error") throw reload.error
         authState = reload.authState
         auth = authState.auth
+        useAccount(ctx, auth)
         accessToken = auth.tokens.access_token
         accountId = auth.tokens.account_id
         let refreshed = null
@@ -744,6 +763,7 @@
               accountId = auth.tokens.account_id
               proactiveRefreshAuthError = null
               didReloadAuth = true
+              useAccount(ctx, auth)
               ctx.host.log.info("usage returned 401, retrying with reloaded auth")
               return accessToken
             }
@@ -860,6 +880,7 @@
           const rl = entry.rate_limit
           if (rl.primary_window && typeof rl.primary_window.used_percent === "number") {
             lines.push(ctx.line.progress({
+              id: name ? name + ":primary" : undefined,
               label: shortName,
               used: rl.primary_window.used_percent,
               limit: 100,
@@ -872,6 +893,7 @@
           }
           if (rl.secondary_window && typeof rl.secondary_window.used_percent === "number") {
             lines.push(ctx.line.progress({
+              id: name ? name + ":secondary" : undefined,
               label: shortName + " Weekly",
               used: rl.secondary_window.used_percent,
               limit: 100,
@@ -934,6 +956,7 @@
         const tokenUsageResult = queryTokenUsage(ctx)
         if (tokenUsageResult.status === "ok") {
           const tokenUsage = tokenUsageResult.data
+          const first = lines.length
           const now = new Date()
           const todayKey = dayKeyFromDate(now)
           const yesterday = new Date(now.getTime())
@@ -983,6 +1006,7 @@
           }
 
           pushUsageChartLine(lines, ctx, tokenUsage.daily)
+          for (const line of lines.slice(first)) line.estimated = true
           // The host already saves its own summary as higher-priority history.
           if (!tokenUsageResult.native) persistUsageDaily(ctx, tokenUsage.daily, "Codex")
         }
@@ -994,6 +1018,7 @@
         lines.push(ctx.line.badge({ label: "Status", text: "No usage data", color: "#a3a3a3" }))
       }
 
+      useAccount(ctx, auth) // a refresh may have replaced the ID token
       return { plan: plan, lines: lines }
     }
 

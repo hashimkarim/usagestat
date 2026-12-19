@@ -40,6 +40,25 @@
     if (activeCacheIdentity !== identity) _resetState()
     activeCacheIdentity = identity
     ctx.claudeCacheIdentity = identity
+    useAccount(ctx, null)
+  }
+
+  // Says whose limit a reading shows, so a hub can match it across machines.
+  // Account and organization IDs go straight into the host's hash and are never kept.
+  function accountKey(ctx, account, organization) {
+    const host = ctx.host.account
+    if (!host || typeof account !== "string" || typeof organization !== "string") return null
+    return host.key([account, organization]) || null
+  }
+
+  function useAccount(ctx, key) {
+    if (ctx.host.account) ctx.host.account.use(key || null, ctx.claudeCacheIdentity)
+  }
+
+  function profileAccountKey(ctx, creds) {
+    const host = ctx.host.claude
+    if (!creds || creds.source !== "file" || !hasProfileScope(creds) || !host || typeof host.accountKey !== "function") return null
+    return host.accountKey(ctx.host.crypto.sha256(creds.oauth.accessToken)) || null
   }
 
   function utf8DecodeBytes(bytes) {
@@ -595,7 +614,13 @@
       // Persist updated credentials back to the same source we read from.
       fullData.claudeAiOauth = oauth
       saveCredentials(ctx, source, creds.serviceName, fullData)
+      const previous = readLiveUsageCache(ctx)
       bindUsageCache(ctx, creds, getSessionKey(ctx))
+      // The new token is the same login, so it keeps the known account.
+      if (previous && previous.accountKey) {
+        writeLiveUsageCache(ctx, { accountKey: previous.accountKey })
+        useAccount(ctx, previous.accountKey)
+      }
 
       ctx.host.log.info("refresh succeeded, new token expires in " + (body.expires_in || "unknown") + "s")
       return newAccessToken
@@ -736,22 +761,31 @@
     const token = creds.oauth.accessToken
     const tokenHash = ctx.host.crypto.sha256(token)
     const cached = readLiveUsageCache(ctx)
-    if (cached && cached.profileTokenHash === tokenHash) return cached.livePlan || null
-    let plan = null
+    const looked = cached && cached.profileTokenHash === tokenHash
+    const identified = !ctx.host.account || !!(cached && (cached.accountKey || cached.accountChecked)) || !!profileAccountKey(ctx, creds)
+    if (looked && identified) return cached.livePlan || null
+    let plan = looked && cached.livePlan || null
+    const account = {}
     try {
       const result = ctx.util.requestJson({method: "GET", url: getOauthConfig(ctx).baseApiUrl + "/api/oauth/profile",
         headers: {Authorization: "Bearer " + token, Accept: "application/json", "anthropic-beta": "oauth-2025-04-20"}, timeoutMs: 3000})
-      const org = result.resp.status === 200 && result.json && result.json.organization
+      const profile = result.resp.status === 200 && result.json
+      const org = profile && profile.organization
       if (org && typeof org === "object") {
         const type = cleanText(org.organization_type || org.organizationType)
         const tier = cleanText(org.rate_limit_tier || org.rateLimitTier) || creds.oauth.rateLimitTier
         if (type) plan = oauthPlanLabel(ctx, {oauth: {subscriptionType: type.replace(/^claude_/, ""), rateLimitTier: tier}})
       }
+      if (profile && typeof profile === "object") {
+        account.accountChecked = true
+        account.accountKey = accountKey(ctx, profile.account && profile.account.uuid, org && org.uuid)
+      }
     } catch (_) {
       ctx.host.log.warn("Claude profile unavailable; retaining credential plan.")
     }
-    // Include failed lookups, so a profile outage cannot add a request on every poll.
-    writeLiveUsageCache(ctx, {profileTokenHash: tokenHash, livePlan: plan})
+    // Remember a missing plan, so an outage cannot add a request on every poll.
+    // A missing identity is asked for again with the next usage request.
+    writeLiveUsageCache(ctx, Object.assign({profileTokenHash: tokenHash, livePlan: plan}, account))
     return plan
   }
 
@@ -1471,7 +1505,11 @@
     let plan = null
     const tier = webPlanTier(result.accountInfo, result.orgId)
     if (tier) plan = webTierToPlanLabel(tier)
+    const orgHash = ctx.host.crypto.sha256(String(result.orgId))
+    const webAccountKey = accountKey(ctx, result.accountInfo && result.accountInfo.uuid, result.orgId) ||
+      (liveCache && liveCache.webOrgHash === orgHash && liveCache.webAccountKey) || null
     writeLiveUsageCache(ctx, {
+      webAccountKey: webAccountKey, webOrgHash: orgHash,
       usageData: result.usageData,
       usageSource: "web",
       usageFetchedAtMs: nowMs,
@@ -1839,6 +1877,8 @@
     }
 
     let nativeQuota = null
+    // Known before any request, so a failed reading still names its account.
+    useAccount(ctx, profileAccountKey(ctx, creds) || liveCache && liveCache.accountKey)
     if (wantsAuto || wantsCli) {
       nativeQuota = readNativeQuota(ctx, creds, false)
       const cooldownUntil = Math.max(rateLimitedUntilMs, Number(liveCache && liveCache.rateLimitedUntilMs) || 0)
@@ -2079,7 +2119,9 @@
         const usageResult = queryTokenUsage(ctx, homePath)
         if (usageResult.status === "ok") {
           const usage = usageResult.data
+          const first = lines.length
           appendUsageDailyLines(lines, ctx, usage.daily, "Estimated from local Claude logs at API rates.")
+          for (const line of lines.slice(first)) line.estimated = true
           // The host already saves its own summary as higher-priority history.
           if (!usageResult.native) persistUsageDaily(ctx, usage.daily, "Claude")
         }
@@ -2104,6 +2146,10 @@
     }
 
     const finalCache = readLiveUsageCache(ctx)
+    if (data && quotaSource === "web") useAccount(ctx, finalCache && finalCache.webAccountKey)
+    else if (data || hasOAuth && hasProfileScope(creds)) {
+      useAccount(ctx, profileAccountKey(ctx, creds) || finalCache && finalCache.accountKey)
+    }
     const fetchedAt = data && ctx.util.toIso(quotaFetchedAtMs || finalCache && finalCache.usageFetchedAtMs)
     return { plan: plan, lines: lines, fetchedAt: fetchedAt || ctx.nowIso,
       state: rateLimited ? "failed" : lines.length ? "ready" : "no-data",

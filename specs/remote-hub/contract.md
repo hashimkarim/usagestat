@@ -145,6 +145,13 @@ the daemon's existing open routes return that object to any website.
 | `readings[]` | `{instance, providerId, displayName, accountKey?, statusPageUrl, usageDashboardUrl, snapshot}` for every enabled instance |
 | `sources[]` | `{providerId, complete, daily[]}` for each `LocalSource` provider |
 
+Each reading's `snapshot` is the object served to clients, with two differences: lines
+from local logs carry `estimated: true`, and expired limits are still present with
+an empty `resetWindows`. The hub decides both when it answers, so it removes
+the flag, the lines that `costs` replaces and the limits that have ended since. In
+reports, `daily[]` rows have the fields shown in the fixture except `modelBreakdowns`
+and `requests`.
+
 `daily[]` holds the last 30 UTC days from the daemon's own log summary, not from
 the mixed `usage_daily.json` store, which can contain local dates. `complete` is
 true only if the latest scan finished and read every folder and file. A scan that

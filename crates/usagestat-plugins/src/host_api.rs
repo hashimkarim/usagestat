@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use usagestat_core::{paths, process};
+use usagestat_core::{hub, paths, process};
 
 const ENV_ALLOWLIST: &[&str] = &[
     "ABLITERATION_API_KEY",
@@ -388,8 +389,10 @@ pub fn inject<'js>(
     usage_id: &str,
     provider_config: Option<&usagestat_core::ProviderConfig>,
     trigger: usagestat_core::ProbeTrigger,
+    record: &Arc<Mutex<hub::ReadingRecord>>,
 ) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
+    inject_account(ctx, &host, plugin_id, record)?;
     inject_log(ctx, &host, plugin_id)?;
     inject_env(ctx, &host)?;
     inject_fs(ctx, &host)?;
@@ -724,6 +727,12 @@ fn inject_claude_quota<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Res
         )?,
     )?;
     claude.set(
+        "accountKey",
+        Function::new(ctx.clone(), |token_hash: String| {
+            crate::claude_quota::account_key(&token_hash)
+        })?,
+    )?;
+    claude.set(
         "probeQuota",
         Function::new(
             ctx.clone(),
@@ -740,6 +749,37 @@ fn inject_claude_quota<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Res
         )?,
     )?;
     host.set("claude", claude)
+}
+
+/// `key` turns a provider's own account IDs into an opaque account key; `use`
+/// records whose reading this is. Plugins may cache a key but never the IDs.
+fn inject_account<'js>(
+    ctx: &Ctx<'js>,
+    host: &Object<'js>,
+    plugin_id: &str,
+    record: &Arc<Mutex<hub::ReadingRecord>>,
+) -> rquickjs::Result<()> {
+    let account = Object::new(ctx.clone())?;
+    let provider = plugin_id.to_owned();
+    account.set(
+        "key",
+        Function::new(ctx.clone(), move |parts: Vec<String>| {
+            hub::account_key(&provider, &parts)
+        })?,
+    )?;
+    let record = Arc::clone(record);
+    account.set(
+        "use",
+        Function::new(
+            ctx.clone(),
+            move |key: Option<String>, credential: String| {
+                let mut record = record.lock().expect("reading record poisoned");
+                record.account_key = key.filter(|key| hub::is_account_key(key));
+                record.credential = Some(sha256_hex(credential.as_bytes()));
+            },
+        )?,
+    )?;
+    host.set("account", account)
 }
 
 /// Only `agy usage --json`, throttled per provider instance. See `crate::agy`.
@@ -1281,6 +1321,7 @@ fn inject_utils(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                     if (opts.resetsAt) line.resetsAt = opts.resetsAt;
                     if (opts.periodDurationMs) line.periodDurationMs = opts.periodDurationMs;
                     if (opts.detail) line.detail = opts.detail;
+                    if (opts.id) line.id = opts.id;
                     if (opts.color) line.color = opts.color;
                     return line;
                 },
