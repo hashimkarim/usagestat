@@ -65,8 +65,8 @@ function claude(profile, {files, token = 'token', usage = () => response(200, cl
   harness.ctx.sourceMode = 'oauth';
   return {harness, account, 
     // `old` moves the saved reading back an hour, so it no longer answers by itself.
-    files: old => Object.fromEntries([...harness.files].map(([name, text]) =>
-      [name, old ? text.replace(/"(usageFetchedAtMs|lastUsageFetchMs)": (\d+)/g, (_, name, at) => `"${name}": ${at - 3600000}`) : text])),
+    files: (old, except) => Object.fromEntries([...harness.files].map(([name, text]) =>
+      [name, old ? text.replace(/"(usageFetchedAtMs|lastUsageFetchMs|accountRetryAtMs)": (\d+)/g, (_, name, at) => `"${name}": ${name === except ? at : at - 3600000}`) : text])),
     asked: () => harness.calls.http.filter(request => request.url.endsWith('/api/oauth/profile')).length};
 }
 
@@ -103,6 +103,10 @@ test('a Claude identity that could not be read is asked for again', () => {
   const first = claude(null);
   first.harness.probe();
   assert.equal(first.account.last().key, null);
+  // An outage must not add a request to every usage check.
+  const soon = claude(null, {files: first.files(true, 'accountRetryAtMs')});
+  soon.harness.probe();
+  assert.deepEqual(soon.harness.calls.http.map(request => request.url.endsWith('/api/oauth/profile')), [false]);
   const later = claude(claudeProfile('person', 'org'), {files: first.files(true)});
   later.harness.probe();
   assert.equal(later.asked(), 1);

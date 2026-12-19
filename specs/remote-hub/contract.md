@@ -132,7 +132,8 @@ The workspace ID alone is not enough for Codex: members of one workspace have
 separate limits. Both Codex values are claims in the stored ID token; they count
 only if that token names the same workspace as the credentials used for the
 reading. Gemini is left out because its quota request also depends on a project
-that can be missing or change. If any part is missing there is no key. API keys and tokens are
+that can be missing or change. A Claude reading taken from the
+website has no key either: its IDs have not been compared with the API's. If any part is missing there is no key. API keys and tokens are
 never used as parts.
 
 The key is kept beside the cached snapshot, never inside `UsageSnapshot`, because

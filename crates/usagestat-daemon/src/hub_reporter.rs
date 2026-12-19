@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use usagestat_core::hub::{Connection, ConnectionStatus, base_url};
+use usagestat_core::storage::Watched;
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
 const FIRST_RETRY: Duration = Duration::from_secs(10);
@@ -29,15 +30,17 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
         let mut due = Instant::now();
         let mut retry = FIRST_RETRY;
         let mut current: Option<(Connection, Client)> = None;
+        let mut file = Watched::default();
         while !shutdown.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_secs(1));
-            let saved = match Connection::load() {
-                Ok(saved) => saved,
-                Err(error) => {
-                    log::debug!("hub connection could not be read: {error}");
-                    continue;
-                }
-            };
+            let saved: Option<Connection> =
+                match Connection::file().and_then(|path| file.get(&path)) {
+                    Ok(saved) => saved,
+                    Err(error) => {
+                        log::debug!("hub connection could not be read: {error}");
+                        continue;
+                    }
+                };
             let Some(saved) = saved else {
                 current = None;
                 continue;

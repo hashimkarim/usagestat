@@ -53,6 +53,10 @@ fn load<T: serde::de::DeserializeOwned>(path: PathBuf) -> io::Result<Option<T>> 
 }
 
 impl Connection {
+    pub fn file() -> io::Result<PathBuf> {
+        path().map_err(io::Error::other)
+    }
+
     pub fn load() -> io::Result<Option<Self>> {
         load(path().map_err(io::Error::other)?)
     }

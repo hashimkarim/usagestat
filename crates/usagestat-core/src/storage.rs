@@ -177,6 +177,45 @@ fn validate_file(file: &File) -> io::Result<()> {
     protect(file, false)
 }
 
+/// A private file read again only after it has changed. Looking costs one
+/// metadata call; `read_private` also checks and sets permissions.
+#[derive(Debug)]
+pub struct Watched<T> {
+    stamp: Option<(std::time::SystemTime, u64)>,
+    value: Option<T>,
+}
+
+impl<T> Default for Watched<T> {
+    fn default() -> Self {
+        Self {
+            stamp: None,
+            value: None,
+        }
+    }
+}
+
+impl<T: serde::de::DeserializeOwned + Clone> Watched<T> {
+    /// The current contents, or `None` without a file.
+    pub fn get(&mut self, path: &Path) -> io::Result<Option<T>> {
+        let stamp = match fs::symlink_metadata(path) {
+            Ok(metadata) => Some((metadata.modified()?, metadata.len())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if stamp != self.stamp {
+            // Forget the old value first: a file that cannot be read is an error
+            // on every call, never the contents it had before.
+            (self.stamp, self.value) = (None, None);
+            if stamp.is_some() {
+                let text = read_private(path)?;
+                self.value = Some(serde_json::from_str(&text).map_err(io::Error::other)?);
+            }
+            self.stamp = stamp;
+        }
+        Ok(self.value.clone())
+    }
+}
+
 pub fn read_private(path: &Path) -> io::Result<String> {
     reject_link(path)?;
     let mut options = OpenOptions::new();
@@ -298,6 +337,34 @@ pub fn exclusive_lock(path: &Path) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_watched_file_is_read_again_only_when_it_changed() {
+        let dir = temporary_directory().unwrap();
+        let path = dir.path().join("state.json");
+        let mut watched = Watched::<Vec<u32>>::default();
+        assert_eq!(watched.get(&path).unwrap(), None);
+        write_atomic(&path, b"[1]").unwrap();
+        assert_eq!(watched.get(&path).unwrap(), Some(vec![1]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let touched = || {
+                let metadata = fs::metadata(&path).unwrap();
+                (metadata.ctime(), metadata.ctime_nsec())
+            };
+            let before = touched();
+            std::thread::sleep(Duration::from_millis(20));
+            watched.get(&path).unwrap();
+            assert_eq!(touched(), before, "looking must not write to the disk");
+        }
+        write_atomic(&path, b"[1,2]").unwrap();
+        assert_eq!(watched.get(&path).unwrap(), Some(vec![1, 2]));
+        write_atomic(&path, b"broken").unwrap();
+        assert!(watched.get(&path).is_err() && watched.get(&path).is_err());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(watched.get(&path).unwrap(), None);
+    }
 
     #[test]
     fn interrupted_writer_child() {

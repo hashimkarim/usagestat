@@ -46,13 +46,15 @@ async function daemon(t,{bind='127.0.0.1',sources=[['work','fixture-person-1','M
   };
   const stop=async()=>{if(child&&child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill('SIGTERM');await exited;}};
   t.after(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true});});
-  const clients=entries=>fs.writeFileSync(at('config/hub-clients.json'),JSON.stringify({clients:Object.entries(entries).map(([token,[name,role]])=>
+  // paths::private_state_dir()
+  const secret=name=>at(process.platform==='win32'?'data':'config',name);
+  const clients=entries=>fs.writeFileSync(secret('hub-clients.json'),JSON.stringify({clients:Object.entries(entries).map(([token,[name,role]])=>
     ({name,role,addedAt:'2026-12-19T00:00:00Z',tokenHash:crypto.createHash('sha256').update(token).digest('hex')}))}),{mode:0o600});
-  const connect=(hub,token,extra)=>fs.writeFileSync(at('config/hub-connection.json'),JSON.stringify({url:hub.base,token,savedAt:new Date().toISOString(),...extra}),{mode:0o600});
+  const connect=(hub,token,extra)=>fs.writeFileSync(secret('hub-connection.json'),JSON.stringify({url:hub.base,token,savedAt:new Date().toISOString(),...extra}),{mode:0o600});
   const status=()=>{try{return JSON.parse(fs.readFileSync(at('data/hub-connection-status.json'),'utf8'));}catch{return{};}};
   const raw=async text=>{const socket=net.connect(port,'127.0.0.1');let reply='';socket.on('data',chunk=>reply+=chunk);socket.on('error',()=>{});await once(socket,'connect');socket.write(text);await once(socket,'close');return reply;};
   const get=(route,token,options={})=>fetch(base+route,{...options,headers:{...(token?{Authorization:'Bearer '+token}:{}),...options.headers}});
-  return {at,base,start,stop,clients,connect,status,raw,get,port};
+  return {at,secret,base,start,stop,clients,connect,status,raw,get,port};
 }
 
 const READ='read-token-fixture',REPORT='report-token-fixture';
@@ -169,7 +171,7 @@ test('an agent machine reports to the hub, which shows one account once and adds
 
   // Signing off keeps costs, removes readings and disables the token.
   agent.connect(hub,REPORT,{leaving:true});
-  await until(()=>!fs.existsSync(agent.at('config/hub-connection.json')));
+  await until(()=>!fs.existsSync(agent.secret('hub-connection.json')));
   const left=await until(async()=>{const d=await snapshot();return d.providers.length===1&&d.costs.claude?.totals.costKnown&&d;});
   assert.equal(left.costs.claude.totals.totalCost,both.costs.claude.totals.totalCost);
   await refused(put(JSON.stringify({...old,sequence:Date.now()+1e6})),401,'invalid_token');

@@ -16,13 +16,15 @@ use usagestat_core::hub::{
     self, Client, Clients, HUB_MACHINE, HubSnapshot, Machine, MergeError, REPORT_SCHEMA, Reading,
     Report, Role,
 };
+use usagestat_core::storage::Watched;
 
 const MAX_REPORT_BYTES: u64 = 1024 * 1024;
 const REPORT: &str = "/v1/hub/report";
 
 #[derive(Debug)]
 pub struct HubApi {
-    clients: PathBuf,
+    clients_file: PathBuf,
+    clients: Mutex<Watched<Clients>>,
     /// One file for each machine's record.
     directory: PathBuf,
     loopback: bool,
@@ -30,10 +32,11 @@ pub struct HubApi {
 }
 
 impl HubApi {
-    pub fn new(clients: PathBuf, directory: PathBuf, loopback: bool) -> Self {
+    pub fn new(clients_file: PathBuf, directory: PathBuf, loopback: bool) -> Self {
         let machines = load_machines(&directory);
         Self {
-            clients,
+            clients_file,
+            clients: Mutex::default(),
             directory,
             loopback,
             machines: Mutex::new(machines),
@@ -44,15 +47,15 @@ impl HubApi {
         path == "/v1/hub" || path.starts_with("/v1/hub/")
     }
 
-    /// The clients allowed in right now, or `None` while the hub is off. Read
+    /// The clients allowed in right now, or `None` while the hub is off. Checked
     /// every time, so adding and removing tokens needs no restart.
     fn clients(&self) -> Option<Clients> {
         if !self.loopback {
             return None;
         }
-        match Clients::load(&self.clients) {
-            Ok(clients) if clients.clients.is_empty() => None,
-            Ok(clients) => Some(clients),
+        let mut watched = self.clients.lock().unwrap_or_else(|e| e.into_inner());
+        match watched.get(&self.clients_file) {
+            Ok(clients) => clients.filter(|clients| !clients.clients.is_empty()),
             Err(error) => {
                 log::warn!("hub clients could not be read; the hub is off: {error}");
                 None

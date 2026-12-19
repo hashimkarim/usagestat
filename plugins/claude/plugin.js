@@ -18,6 +18,7 @@
 
   // Rate-limit state persisted across probe() calls (module scope survives re-invocations).
   const MIN_USAGE_FETCH_INTERVAL_MS = 5 * 60 * 1000  // never poll more than once per 5 min
+  const ACCOUNT_RETRY_MS = 30 * 60 * 1000
   const DEFAULT_RATE_LIMIT_BACKOFF_MS = 5 * 60 * 1000 // fallback when no Retry-After header
   const RESET_GRANTS_CHECK_INTERVAL_MS = 60 * 60 * 1000
   const LIVE_USAGE_CACHE_FILE = "live-usage-cache.json"
@@ -51,8 +52,8 @@
     return host.key([account, organization]) || null
   }
 
-  function useAccount(ctx, key) {
-    if (ctx.host.account) ctx.host.account.use(key || null, ctx.claudeCacheIdentity)
+  function useAccount(ctx, key, login) {
+    if (ctx.host.account) ctx.host.account.use(key || null, ctx.claudeCacheIdentity + (login ? ":" + login : ""))
   }
 
   function profileAccountKey(ctx, creds) {
@@ -762,10 +763,10 @@
     const tokenHash = ctx.host.crypto.sha256(token)
     const cached = readLiveUsageCache(ctx)
     const looked = cached && cached.profileTokenHash === tokenHash
-    const identified = !ctx.host.account || !!(cached && (cached.accountKey || cached.accountChecked)) || !!profileAccountKey(ctx, creds)
+    const identified = !ctx.host.account || !!(cached && (cached.accountKey || cached.accountChecked || Date.now() < cached.accountRetryAtMs)) || !!profileAccountKey(ctx, creds)
     if (looked && identified) return cached.livePlan || null
     let plan = looked && cached.livePlan || null
-    const account = {}
+    const account = {accountRetryAtMs: Date.now() + ACCOUNT_RETRY_MS}
     try {
       const result = ctx.util.requestJson({method: "GET", url: getOauthConfig(ctx).baseApiUrl + "/api/oauth/profile",
         headers: {Authorization: "Bearer " + token, Accept: "application/json", "anthropic-beta": "oauth-2025-04-20"}, timeoutMs: 3000})
@@ -784,7 +785,7 @@
       ctx.host.log.warn("Claude profile unavailable; retaining credential plan.")
     }
     // Remember a missing plan, so an outage cannot add a request on every poll.
-    // A missing identity is asked for again with the next usage request.
+    // A missing identity is asked for again, but not on every poll either.
     writeLiveUsageCache(ctx, Object.assign({profileTokenHash: tokenHash, livePlan: plan}, account))
     return plan
   }
@@ -1505,11 +1506,7 @@
     let plan = null
     const tier = webPlanTier(result.accountInfo, result.orgId)
     if (tier) plan = webTierToPlanLabel(tier)
-    const orgHash = ctx.host.crypto.sha256(String(result.orgId))
-    const webAccountKey = accountKey(ctx, result.accountInfo && result.accountInfo.uuid, result.orgId) ||
-      (liveCache && liveCache.webOrgHash === orgHash && liveCache.webAccountKey) || null
     writeLiveUsageCache(ctx, {
-      webAccountKey: webAccountKey, webOrgHash: orgHash,
       usageData: result.usageData,
       usageSource: "web",
       usageFetchedAtMs: nowMs,
@@ -2146,7 +2143,8 @@
     }
 
     const finalCache = readLiveUsageCache(ctx)
-    if (data && quotaSource === "web") useAccount(ctx, finalCache && finalCache.webAccountKey)
+    // Not verified to name accounts the way the API does, and possibly another login.
+    if (data && quotaSource === "web") useAccount(ctx, null, "web")
     else if (data || hasOAuth && hasProfileScope(creds)) {
       useAccount(ctx, profileAccountKey(ctx, creds) || finalCache && finalCache.accountKey)
     }
