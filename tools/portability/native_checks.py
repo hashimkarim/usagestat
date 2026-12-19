@@ -17,7 +17,7 @@ from native_smoke import isolated_env, smoke
 from probe_cancellation import check as check_probe_cancellation
 from daemon_lifecycle import check as check_daemon_lifecycle
 from diagnostics import check as check_diagnostics
-from local_usage import check as check_local_usage
+from local_usage import check as check_local_usage, check_cli as check_cli_local_usage
 from provider_storage import check as check_provider_storage
 from codex_auth import check as check_codex_auth
 from browser_import import check as check_browser_import
@@ -88,6 +88,9 @@ def main() -> int:
                 report["daemon_lifecycle"] = check_daemon_lifecycle(target_dir / args.target / "debug")
                 report["diagnostics"] = check_diagnostics(target_dir / args.target / "debug", args.smoke_temp_dir)
                 report["local_usage"] = check_local_usage(target_dir / args.target / "debug" / ("usagestatd" + suffix))
+                if os.name != "nt":  # The counting ccusage runner is a shell script.
+                    report["cli_local_usage"] = check_cli_local_usage(
+                        target_dir / args.target / "debug/usagestat", target_dir / args.target / "debug/usagestatd")
                 report["provider_storage"] = check_provider_storage(target_dir / args.target / "debug" / ("usagestat" + suffix))
                 report["codex_auth"] = check_codex_auth(target_dir / args.target / "debug" / ("usagestat" + suffix))
                 report["browser_import"] = check_browser_import(target_dir / args.target / "debug" / ("usagestat" + suffix))

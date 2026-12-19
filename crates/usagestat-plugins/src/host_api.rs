@@ -1487,7 +1487,8 @@ fn inject_ccusage<'js>(
 
 /// Daily usage summarized by the host from its own transcript cache.
 /// Arguments are the calling plugin's id and its JSON options; the result is
-/// a JSON status object. Registered by the daemon, absent elsewhere.
+/// a JSON status object. The daemon answers from memory, the CLI by asking the
+/// daemon. A `--no-poll` daemon registers none.
 pub type LocalUsageDaily = fn(&str, &str) -> String;
 static LOCAL_USAGE_DAILY: std::sync::OnceLock<LocalUsageDaily> = std::sync::OnceLock::new();
 

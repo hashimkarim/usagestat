@@ -926,6 +926,9 @@ fn serve_local_usage_report(rest: &str, query: &str) -> String {
     if report == "whatif" {
         return serve_what_if(provider_id, query);
     }
+    if report == "recent" {
+        return serve_recent_local_days(provider_id, query);
+    }
     // session and blocks take limit=1-1000; session also order=recent.
     let (mut limit, mut recent) = (None, false);
     for pair in query.split('&').filter(|p| !p.is_empty()) {
@@ -999,6 +1002,21 @@ fn serve_local_usage_report(rest: &str, query: &str) -> String {
             serve_saved_usage_report(provider_id, report)
         }
     }
+}
+
+/// `/v1/local-usage/<provider>/recent?opts=<json>`: what the host gives plugins
+/// as `ctx.host.localUsage.daily(opts)`, for the CLI's own plugin runs. Reads
+/// the published summary only; never scans logs.
+fn serve_recent_local_days(provider_id: &str, query: &str) -> String {
+    let opts = reqwest::Url::parse(&format!("http://localhost/?{query}"))
+        .ok()
+        .and_then(|url| {
+            url.query_pairs()
+                .find(|(key, _)| key == "opts")
+                .map(|(_, value)| value.into_owned())
+        })
+        .unwrap_or_default();
+    response_json(200, "OK", &local_usage_cache::plugin_daily(provider_id, &opts))
 }
 
 /// `/v1/local-usage/<provider>/whatif?model=<id>[&days=N][&from=<id>]`: recost

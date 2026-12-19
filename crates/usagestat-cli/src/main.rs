@@ -4,6 +4,7 @@ mod daemon;
 mod dashboard;
 mod doctor;
 mod history;
+mod local_usage;
 mod mcp;
 mod project;
 mod sessions;
@@ -636,6 +637,9 @@ fn run_cli() -> Result<()> {
         .with_context(|| format!("load config {}", config_path.display()))?;
     let plugin_dirs = paths::plugin_dirs(&config, &cli.plugin_dirs)?;
     let providers = discover_providers(&plugin_dirs);
+
+    // Plugins read the daemon's log summary instead of running ccusage.
+    usagestat_plugins::register_local_usage_daily(local_usage::plugin_daily);
 
     match cli.command.unwrap_or(Command::Usage {
         provider_ids: Vec::new(),
@@ -1547,11 +1551,18 @@ fn run_cost_historical(provider_ids: &[String], period: &str) -> Result<()> {
     let today = chrono::Utc::now().date_naive();
     let cutoff = usagestat_core::usage_daily::period_start(period, today)
         .map_err(|error| anyhow::anyhow!(error))?;
-    let since = cutoff.map(|date| date.format("%Y%m%d").to_string());
 
     let mut results: Vec<serde_json::Value> = Vec::new();
     for target in &targets {
         let mut saved = usagestat_core::usage_daily::selected_daily_rows(target)?;
+        // Once the daemon has summarized a provider its saved rows answer.
+        // Until then ccusage fills them in, rarely: each run rereads every log.
+        let scanned = ccusage::parse_provider(target)
+            .filter(|_| saved.iter().all(|row| row.source == "ccusage"))
+            .and_then(|provider| local_usage::scan_if_due(ccusage::provider_id(provider)));
+        if scanned.is_some() && !saved.is_empty() {
+            saved = usagestat_core::usage_daily::selected_daily_rows(target)?;
+        }
         if !saved.is_empty() {
             usagestat_core::usage_daily::filter_period(&mut saved, period, today)
                 .map_err(|error| anyhow::anyhow!(error))?;
@@ -1590,19 +1601,9 @@ fn run_cost_historical(provider_ids: &[String], period: &str) -> Result<()> {
         };
         let canonical = ccusage::provider_id(provider);
 
-        let raw = match ccusage::query_daily(
-            &CcusageQueryOpts {
-                provider: Some(canonical.to_string()),
-                since: since.clone(),
-                ..Default::default()
-            },
-            canonical,
-        ) {
-            Ok(v) => v,
-            Err(_) => {
-                results.push(serde_json::to_value(unsupported_cost_response())?);
-                continue;
-            }
+        let Some(raw) = scanned else {
+            results.push(serde_json::to_value(unsupported_cost_response())?);
+            continue;
         };
 
         let daily_raw = raw.get("daily").and_then(|d| d.as_array());

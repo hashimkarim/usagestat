@@ -144,6 +144,12 @@ total alone; they need the original logs or a fresh upstream daily breakdown.
   remain supported. Session rows are ordered by estimated cost; blocks are newest
   first. All daemon JSON responses are compact.
 
+- `GET /v1/local-usage/<provider>/recent?opts=<json>` returns what plugins get from
+  `ctx.host.localUsage.daily(opts)`: recent days in the daemon's local time zone,
+  from memory, never scanning. `status` is `ok`, `warming` before the first pass,
+  or `not_covered` when `opts.homePath` is another log root. `usagestat usage`
+  reads it, so a one-shot probe does not repeat the daemon's scan.
+
 Provider tabs request the last 30 days of hourly chart summaries. Sessions and
 Blocks are fetched only when opened, capped at the 80 rows the tables display.
 The History Model view never downloads a session report or assigns an entire

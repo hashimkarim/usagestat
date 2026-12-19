@@ -445,7 +445,9 @@ Options:
 --period <PERIOD>        JSON daily report: month, all, or 1..36600 days.
 ```
 
-Local live collection supports `claude` and `codex`. JSON reports with no explicit
+Local live collection supports `claude` and `codex`. JSON reports use the daemon's
+saved history. For a provider the daemon has never summarized they run ccusage,
+which rereads every session log, and reuse that result for an hour. JSON reports with no explicit
 provider include these plus provider IDs present in the daily ledger. Text/CSV
 local collection retains its existing Claude/Codex scope. `--period` requires
 JSON mode and cannot be combined with `--from-file`. A selected period with no
