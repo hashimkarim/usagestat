@@ -107,7 +107,7 @@ used: it is read from standard input or a field, never from command arguments, a
 | `schema` | `usagestat.hub-pair.v1` |
 | `secret` | From the code |
 | `token` | 64 lower-case hexadecimal characters the peer just made from a secure random source |
-| `peer` | `{id, name, kind, version}`; `kind` is `backend` or `bar` |
+| `peer` | `{id, name, kind}`; `kind` is `backend` or `bar` |
 | `access` | What the peer wants: any of `read`, `report` |
 
 The answer, status 200, has the schema `usagestat.hub-paired.v1`:

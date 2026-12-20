@@ -22,8 +22,7 @@
     "peer": {
       "id": "c0ffee00112233445566778899aabbcc",
       "name": "laptop",
-      "kind": "bar",
-      "version": "0.0.0-fixture"
+      "kind": "bar"
     },
     "access": [
       "read"
