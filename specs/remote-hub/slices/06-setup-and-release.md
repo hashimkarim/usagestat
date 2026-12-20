@@ -1,5 +1,8 @@
 # 6. Setup guide and release
 
+> Changed 2026-12-20: do this after slice 7. The guide then starts with `usagestat hub pair`,
+> and the proxy examples move to a section for public addresses.
+
 **Unlocks:** someone can set this up without reading the code.
 
 **Build:** `docs/remote-hub.md` with both scenarios, a Tailscale Serve and a Caddy

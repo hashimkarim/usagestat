@@ -3,29 +3,150 @@
 The daemon implements this and `usagestat-bar` consumes it. Change this file
 first, then the fixture, then code in both repositories.
 
+## Roles of a computer
+
+- A **hub** combines usage and serves it. Collecting its own usage is optional.
+- A **peer** joins a hub with a pairing code. A usagestat backend can send its own
+  usage and view everyone's. UsageStat Bar without a backend only views.
+- A peer may join several hubs. It sends the same report to each.
+
+## Machine ID
+
+Every backend and every bar that pairs by itself creates one ID, 32 lower-case
+hexadecimal characters from a secure random source, the first time it needs one. It
+keeps it in its private files for good and uses it with every hub. A hub uses its own
+backend's ID as its `hub.id`.
+
+- The ID names the computer in every document and key. It is not a secret.
+- The display name is separate. The peer proposes its host name, and the owner can
+  choose another. Hubs may know one computer under different names.
+- A hub ties the ID to the credential at pairing. A report cannot name another machine.
+- Pairing an ID again replaces its earlier credential and keeps its data and name.
+  Two computers with one ID (a cloned disk or container image) therefore replace each
+  other, and the first one gets `invalid_token`.
+
+Machine names match `[a-z0-9][a-z0-9_-]{0,63}`. A peer lower-cases its host name and
+replaces other characters with `-`. If the hub or another of its peers has the name, the hub
+appends `-2`, `-3` and so on.
+
 ## Transport
 
-- Base URL is an HTTPS origin, optionally with a path prefix ending before
-  `/v1/hub/`. Plain HTTP is accepted only for `127.0.0.1` and `[::1]`. Embedded
-  credentials, queries and fragments are rejected.
-- Clients verify certificates and do not follow redirects, so a token cannot be
-  sent to another host.
-- Every request sends `Authorization: Bearer <token>`. Tokens have one role.
+A hub is reached in two ways. Both serve only `/v1/hub/`, from any network.
+
+| | Own listener | Through a proxy |
+|---|---|---|
+| Address | `https://<ip>:6737` | An HTTPS origin the owner names, optionally with a path prefix |
+| `trust` | `pin` | `ca` |
+| Certificate | The hub's own, self-signed | One from an authority the client's system trusts |
+| In the hub | All interfaces, port 6737 by default | The daemon's existing loopback listener |
+
+- The own listener is open while the hub has a peer or an unused, unexpired code, and
+  closed otherwise. On it every path outside `/v1/hub/` is a 404 with no body, and
+  no other route of the daemon can be reached. It works whatever address the daemon's main listener has.
+- Plain HTTP is accepted only for `127.0.0.1` and `[::1]`. Embedded credentials,
+  queries and fragments in an address are rejected.
+- Clients do not follow redirects, so a token cannot be sent to another host.
 - Responses are JSON with `Cache-Control: no-store`. No route or error under
   `/v1/hub/` sends CORS headers.
 - Clients ignore unknown fields. An unknown `schema` is an error that tells the
   user which side to update.
 
-| Route | Role | Result |
+### The pin
+
+The hub creates its key and certificate once and keeps them. It never replaces them by
+itself: if they cannot be read, the own listener stays closed and the hub says why.
+A new certificate means pairing every peer again.
+
+`pin` is the lower-case hexadecimal SHA-256 of the DER certificate. For a `pin` address:
+
+- The certificate must match the pin on every connection, before any request is sent.
+  One that the system trusts but that does not match is refused.
+- Name, issuer and dates are not checked. The handshake signature is: the certificate
+  is public, so a match without proof of its key says nothing.
+
+A `ca` address uses the system's normal checks and ignores the pin.
+
+### Addresses
+
+An address is `{url, trust}`. A hub lists the address of its default route, its
+Tailscale address if it has one, and those its owner adds. It never lists loopback,
+link-local, container or virtual machine networks on its own.
+
+Clients try the address that worked last, then the others in order, and go on when one
+has not connected within 3 seconds or fails its certificate check. An answer from the
+hub, including an error, ends the search. Nothing but the hub's certificate (or its
+authority) decides whether an address is right, so a stranger's device at a saved
+private address receives nothing.
+
+The snapshot repeats the current addresses. Clients replace their saved list with it, so
+a peer that can still reach one address learns the others.
+
+## Pairing
+
+`usagestat hub pair` prints a code:
+
+```text
+usagestat-pair:<base64url without padding of the JSON below>
+```
+
+| Field | Meaning |
+|---|---|
+| `v` | 1. A client refuses another value and says which side to update |
+| `secret` | 32 lower-case hexadecimal characters, random |
+| `pin` | The hub's certificate |
+| `addresses` | As above, at least one |
+
+A code works once and for 10 minutes. The hub keeps only the secret's SHA-256. Clients
+ignore white space around and inside a pasted code. A code is a password until it is
+used: it is read from standard input or a field, never from command arguments, and never logged.
+
+`POST /v1/hub/pair` needs no token and accepts at most 4 KiB:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `usagestat.hub-pair.v1` |
+| `secret` | From the code |
+| `token` | 64 lower-case hexadecimal characters the peer just made from a secure random source |
+| `peer` | `{id, name, kind, version}`; `kind` is `backend` or `bar` |
+| `access` | What the peer wants: any of `read`, `report` |
+
+The answer, status 200, has the schema `usagestat.hub-paired.v1`:
+
+| Field | Meaning |
+|---|---|
+| `hub` | `{id, name, version, addresses}` |
+| `name` | The name the hub gave this peer |
+| `access` | What was granted: the wanted access that the code allows |
+
+The peer makes the token and the hub keeps its SHA-256, so a lost answer is harmless: the
+same code with the same token and ID gets the same answer until the code expires.
+The peer saves the connection only after that answer.
+
+`access` is a set. A bar gets `read`. A backend gets `read` and `report` unless the code
+was made with `--view-only`. A peer that does not want to send simply stops reporting.
+
+[fixtures/pairing.json](fixtures/pairing.json) has a code with its content, a request and its answer.
+
+## Requests
+
+Every request but pairing sends `Authorization: Bearer <token>`.
+
+| Route | Access | Result |
 |---|---|---|
-| `GET /v1/hub/snapshot` | read | The document below |
-| `PUT /v1/hub/report` | report | 204 |
+| `POST /v1/hub/pair` | a code | The answer above |
+| `GET /v1/hub/snapshot` | `read` | The document below |
+| `PUT /v1/hub/report` | `report` | 204 |
 
 | Status | `error` | Meaning for the client |
 |---|---|---|
+| 400 | `invalid_pairing` | Malformed or oversized pairing request, or an unknown schema |
+| 401 | `invalid_code` | The hub does not know this code |
+| 409 | `code_used` | Another computer has used it |
+| 410 | `code_expired` | Too old. Known for a day after it expires, then `invalid_code` |
+| 403 | `access_denied` | The code or token does not allow this |
+| 429 | `too_many_attempts` | More than 10 failed codes in a minute from one address |
 | 401 | `invalid_token` | Missing, wrong or removed token |
-| 403 | `wrong_role` | The token is for the other role |
-| 404 | `hub_disabled` | No clients configured, or the listener is not loopback |
+| 404 | `hub_disabled` | No peers and no known code |
 | 400 | `invalid_report` | Malformed, oversized or unknown report schema |
 | 409 | `old_report` | The hub already has a newer report from this machine |
 | 502, 503, 504 | any or none | Temporarily unavailable, whatever the body says. A proxy sends these while the hub restarts |
@@ -42,8 +163,8 @@ the HTTP status.
 | Field | Meaning |
 |---|---|
 | `generatedAt` | When the hub built this response |
-| `hub` | `{name, version}` |
-| `machines[]` | `{id, name, lastReportAt, stale, hub}`; the hub itself has `hub: true` |
+| `hub` | `{id, name, version, addresses}` |
+| `machines[]` | `{id, name, lastReportAt, stale, hub}`; names are unique. The hub itself has `hub: true`, and is listed only if it collects usage |
 | `providers[]` | Entries in display order |
 | `costs` | Map from `providerId` to a cost summary |
 
@@ -112,8 +233,9 @@ A reading without an identity, failed or not, keeps the last known `accountKey`
 while the same credentials are in use. A key therefore does not change because a
 provider is unavailable or answered from a cache.
 
-Machine names match `[a-z0-9][a-z0-9_-]{0,63}`, and `hub` is reserved. Replacing a
-machine's token keeps its ID.
+Machine IDs are permanent and the same at every hub, so one entry has one key
+wherever it is read. Clients save pins and hidden entries under the key alone, and
+connections under `hub.id`.
 
 ## Account key
 
@@ -163,7 +285,7 @@ the mixed `usage_daily.json` store, which can contain local dates. `complete` is
 true only if the latest scan finished and read every folder and file. A scan that
 has not finished yet, or failed, is not zero usage.
 
-The machine is identified by its token. A report cannot name another machine, and
+The machine is identified by its token, through the ID given at pairing. A report
 contains only that machine's own usage, never usage it received as a hub.
 
 The hub refuses a lower `sequence` with `old_report` and accepts a repeat of the
@@ -177,10 +299,11 @@ for that machine, with two exceptions:
   switched account never shows old limits.
 
 Replacement is deliberate: a reinstalled agent that still has its logs would
-otherwise be counted twice. A short-lived container should use its own machine
-name. Its `final` report keeps its costs for 30 days, removes its readings and
-disables its token: later reports get `invalid_token`, except a repeat of that last one.
-Adding a token under the same name again makes the machine active with its next report.
+otherwise be counted twice. That needs the same machine ID, so a container whose logs
+outlive it must keep usagestat's private files too. A `final` report keeps the machine's
+costs for 30 days, removes its readings and disables its token: later reports get
+`invalid_token`, except a repeat of that last one. Pairing the same ID again makes the
+machine active with its next report.
 
 ## Combining
 
@@ -204,5 +327,5 @@ match, add the machine name, then `#2`, `#3` in key order.
 
 **Expiry.** A machine silent for 7 days counts as retired. It loses its readings and
 no longer makes newer dates incomplete. Its costs stay until they leave the 30-day
-window. `usagestat hub token remove` deletes everything the machine reported
+window. `usagestat hub remove` deletes everything the machine reported
 with the next request to the hub.

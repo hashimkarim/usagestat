@@ -2,26 +2,37 @@
   "schema": "usagestat.hub.v1",
   "generatedAt": "2026-12-19T16:30:00Z",
   "hub": {
-    "name": "hub",
-    "version": "0.0.0-fixture"
+    "id": "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b",
+    "name": "desktop",
+    "version": "0.0.0-fixture",
+    "addresses": [
+      {
+        "url": "https://192.168.1.20:6737",
+        "trust": "pin"
+      },
+      {
+        "url": "https://100.101.102.103:6737",
+        "trust": "pin"
+      }
+    ]
   },
   "machines": [
     {
-      "id": "hub",
-      "name": "hub",
+      "id": "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b",
+      "name": "desktop",
       "lastReportAt": "2026-12-19T16:30:00Z",
       "stale": false,
       "hub": true
     },
     {
-      "id": "agent-1",
+      "id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "name": "agent-1",
       "lastReportAt": "2026-12-19T16:28:00Z",
       "stale": false,
       "hub": false
     },
     {
-      "id": "agent-2",
+      "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
       "name": "agent-2",
       "lastReportAt": "2026-12-19T12:10:00Z",
       "stale": true,
@@ -34,8 +45,8 @@
       "providerId": "claude",
       "displayName": "Claude (Max)",
       "machines": [
-        "hub",
-        "agent-1"
+        "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b",
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90"
       ],
       "stale": false,
       "statusPageUrl": "https://status.anthropic.com/",
@@ -82,7 +93,7 @@
       "providerId": "claude",
       "displayName": "Claude (Team)",
       "machines": [
-        "agent-1"
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90"
       ],
       "stale": false,
       "statusPageUrl": "https://status.anthropic.com/",
@@ -129,7 +140,7 @@
       "providerId": "codex",
       "displayName": "Codex",
       "machines": [
-        "agent-1"
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90"
       ],
       "stale": false,
       "statusPageUrl": "https://status.openai.com/",
@@ -165,11 +176,11 @@
       }
     },
     {
-      "key": "copilot:m-agent-2-3ea125d0",
+      "key": "copilot:m-0f1e2d3c4b5a69788796a5b4c3d2e1f0-3ea125d0",
       "providerId": "copilot",
       "displayName": "GitHub Copilot",
       "machines": [
-        "agent-2"
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
       ],
       "stale": true,
       "statusPageUrl": null,
@@ -199,11 +210,11 @@
       }
     },
     {
-      "key": "openrouter:m-hub-7f871cbf",
+      "key": "openrouter:m-3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b-7f871cbf",
       "providerId": "openrouter",
       "displayName": "OpenRouter",
       "machines": [
-        "hub"
+        "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b"
       ],
       "stale": false,
       "statusPageUrl": null,
@@ -236,8 +247,8 @@
       "periodDays": 30,
       "timeZone": "UTC",
       "machines": [
-        "hub",
-        "agent-1"
+        "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b",
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90"
       ],
       "daily": [
         {
@@ -288,8 +299,8 @@
       "periodDays": 30,
       "timeZone": "UTC",
       "machines": [
-        "agent-1",
-        "agent-2"
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
       ],
       "daily": [
         {

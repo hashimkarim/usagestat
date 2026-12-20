@@ -1,0 +1,54 @@
+{
+  "code": "usagestat-pair:eyJ2IjoxLCJzZWNyZXQiOiIwMDExMjIzMzQ0NTU2Njc3ODg5OWFhYmJjY2RkZWVmZiIsInBpbiI6IjVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWUiLCJhZGRyZXNzZXMiOlt7InVybCI6Imh0dHBzOi8vMTkyLjE2OC4xLjIwOjY3MzciLCJ0cnVzdCI6InBpbiJ9LHsidXJsIjoiaHR0cHM6Ly8xMDAuMTAxLjEwMi4xMDM6NjczNyIsInRydXN0IjoicGluIn1dfQ",
+  "content": {
+    "v": 1,
+    "secret": "00112233445566778899aabbccddeeff",
+    "pin": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "addresses": [
+      {
+        "url": "https://192.168.1.20:6737",
+        "trust": "pin"
+      },
+      {
+        "url": "https://100.101.102.103:6737",
+        "trust": "pin"
+      }
+    ]
+  },
+  "request": {
+    "schema": "usagestat.hub-pair.v1",
+    "secret": "00112233445566778899aabbccddeeff",
+    "token": "abababababababababababababababababababababababababababababababab",
+    "peer": {
+      "id": "c0ffee00112233445566778899aabbcc",
+      "name": "laptop",
+      "kind": "bar",
+      "version": "0.0.0-fixture"
+    },
+    "access": [
+      "read"
+    ]
+  },
+  "answer": {
+    "schema": "usagestat.hub-paired.v1",
+    "hub": {
+      "id": "3f1c9a70b2d84e5f9a6b7c8d9e0f1a2b",
+      "name": "desktop",
+      "version": "0.0.0-fixture",
+      "addresses": [
+        {
+          "url": "https://192.168.1.20:6737",
+          "trust": "pin"
+        },
+        {
+          "url": "https://100.101.102.103:6737",
+          "trust": "pin"
+        }
+      ]
+    },
+    "name": "laptop",
+    "access": [
+      "read"
+    ]
+  }
+}
