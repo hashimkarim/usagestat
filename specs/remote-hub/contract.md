@@ -43,6 +43,8 @@ A hub is reached in two ways. Both serve only `/v1/hub/`, from any network.
 - The own listener is open while the hub has a peer or an unused, unexpired code, and
   closed otherwise. On it every path outside `/v1/hub/` is a 404 with no body, and
   no other route of the daemon can be reached. It works whatever address the daemon's main listener has.
+- On it every answer but a 204 has a `Content-Length`, none is chunked, and the connection
+  closes afterwards. A proxy may answer differently.
 - A closed port gives no reason. When nothing answers at any address, a client that is
   pairing also says that the code may be older than 10 minutes.
 - Plain HTTP is accepted only for `127.0.0.1` and `[::1]`. Embedded credentials,
@@ -153,7 +155,7 @@ Every request but pairing sends `Authorization: Bearer <token>`.
 | 409 | `same_machine` | The peer has the hub's own machine ID: it is the hub, or a copy of it |
 | 410 | `code_expired` | Too old. Known for a day after it expires, then `invalid_code` |
 | 403 | `access_denied` | The code or token does not allow this |
-| 429 | `too_many_attempts` | More than 10 failed codes in a minute from one address. A correct code is never refused for this, since behind a proxy all computers share one address |
+| 429 | `too_many_attempts` | More than 10 unknown codes in a minute from one address. A known code is never refused for this, since behind a proxy all computers share one address |
 | 401 | `invalid_token` | Missing, wrong or removed token |
 | 404 | `hub_disabled` | No peers and no known code |
 | 400 | `invalid_report` | Malformed, oversized or unknown report schema |

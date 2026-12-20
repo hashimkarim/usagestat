@@ -1,5 +1,5 @@
 use super::*;
-use crate::hub::{LineNote, MergeError, Reading, ReadingRecord, Report, Source};
+use crate::hub::{Address, LineNote, MergeError, Reading, ReadingRecord, Report, Source, Trust};
 use crate::model::ProviderState;
 use crate::{MetricLine, ProgressFormat, UsageSnapshot};
 use serde_json::Value;
@@ -107,8 +107,16 @@ fn machine(id: &str, when: &str, readings: Vec<Reading>, sources: Vec<Source>) -
 fn document(machines: &[Machine], now: DateTime<Utc>) -> Value {
     let order = ["claude".to_string()];
     let hub = Hub {
-        name: "hub",
-        version: "2.6.0",
+        info: HubInfo {
+            id: "hub".into(),
+            name: "hub".into(),
+            version: "2.6.0".into(),
+            addresses: vec![Address {
+                url: "https://192.168.1.20:6738".into(),
+                trust: Trust::Pin,
+            }],
+        },
+        names: &BTreeMap::new(),
         provider_order: &order,
     };
     serde_json::to_value(snapshot(machines, &hub, now)).unwrap()

@@ -49,9 +49,9 @@ fn load_settings(manager: &dyn ServiceManager) -> Result<DaemonSettings> {
     })
 }
 
-/// Where the installed service listens, if one is installed.
-pub(super) fn installed_bind() -> Result<Option<SocketAddr>> {
-    Ok(DaemonSettings::load(&settings_file()?)?.and_then(|s| s.installation.map(|i| i.bind)))
+/// The config of the installed service, if one is installed.
+pub(super) fn installed_config() -> Result<Option<PathBuf>> {
+    Ok(DaemonSettings::load(&settings_file()?)?.and_then(|s| s.installation.map(|i| i.config)))
 }
 
 pub(super) fn dashboard_base_url(bind: Option<SocketAddr>) -> Result<String> {

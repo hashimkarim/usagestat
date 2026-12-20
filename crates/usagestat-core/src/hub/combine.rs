@@ -1,6 +1,6 @@
 //! Every machine's record, as the one document a bar shows.
 use super::report::Reading;
-use super::{COST_PROVIDERS, CostRow, HUB_MACHINE, HubSnapshot, Machine};
+use super::{COST_PROVIDERS, CostRow, HubInfo, HubSnapshot, Machine};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +12,10 @@ const PERIOD_DAYS: i64 = 30;
 
 /// What the hub itself contributes besides its machine record.
 pub struct Hub<'a> {
-    pub name: &'a str,
-    pub version: &'a str,
+    /// Its ID is that of its own machine record, if it collects usage.
+    pub info: HubInfo,
+    /// What the hub calls each other machine, by ID.
+    pub names: &'a BTreeMap<String, String>,
     /// Base provider IDs in the order set on the hub.
     pub provider_order: &'a [String],
 }
@@ -27,12 +29,6 @@ pub struct Document {
     machines: Vec<MachineInfo>,
     providers: Vec<Entry>,
     costs: BTreeMap<String, Costs>,
-}
-
-#[derive(Debug, Serialize)]
-struct HubInfo {
-    name: String,
-    version: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,7 +113,13 @@ pub fn snapshot(machines: &[Machine], hub: &Hub, now: DateTime<Utc>) -> Document
         // Nothing is left to show once its last costs leave the period.
         .filter(|machine| now - machine.last_report_at < Duration::days(PERIOD_DAYS))
         .collect();
-    machines.sort_by_key(|machine| (machine.id != HUB_MACHINE, machine.id.clone()));
+    machines.sort_by_key(|machine| {
+        (
+            machine.id != hub.info.id,
+            machine_name(machine, hub),
+            machine.id.clone(),
+        )
+    });
 
     let costs: BTreeMap<String, Costs> = COST_PROVIDERS
         .iter()
@@ -126,10 +128,7 @@ pub fn snapshot(machines: &[Machine], hub: &Hub, now: DateTime<Utc>) -> Document
     Document {
         schema: SNAPSHOT_SCHEMA,
         generated_at: now,
-        hub: HubInfo {
-            name: hub.name.to_string(),
-            version: hub.version.to_string(),
-        },
+        hub: hub.info.clone(),
         machines: machines
             .iter()
             .map(|machine| MachineInfo {
@@ -137,7 +136,7 @@ pub fn snapshot(machines: &[Machine], hub: &Hub, now: DateTime<Utc>) -> Document
                 name: machine_name(machine, hub),
                 last_report_at: machine.last_report_at,
                 stale: now - machine.last_report_at > STALE,
-                hub: machine.id == HUB_MACHINE,
+                hub: machine.id == hub.info.id,
             })
             .collect(),
         providers: entries(&machines, hub, &costs, now),
@@ -146,10 +145,10 @@ pub fn snapshot(machines: &[Machine], hub: &Hub, now: DateTime<Utc>) -> Document
 }
 
 fn machine_name(machine: &Machine, hub: &Hub) -> String {
-    if machine.id == HUB_MACHINE {
-        hub.name.to_string()
+    if machine.id == hub.info.id {
+        hub.info.name.clone()
     } else {
-        machine.id.clone()
+        hub.names.get(&machine.id).unwrap_or(&machine.id).clone()
     }
 }
 
@@ -185,7 +184,7 @@ fn entries(
                 candidates: Vec::new(),
                 hub_position: usize::MAX,
             });
-            if machine.id == HUB_MACHINE {
+            if machine.id == hub.info.id {
                 group.hub_position = group.hub_position.min(position);
             }
             group.members.push((machine, reading));

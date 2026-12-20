@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- See your usage on a computer that runs no agents: `usagestat hub token add <name> --role read` lets one computer read this machine's limits and costs at `/v1/hub/snapshot` through your HTTPS proxy. Other agent machines can report to the same hub with `usagestat hub connect <url>`; a Claude or Codex account used on several machines shows once, with its newest limits, and log costs are added up. Off until you create a token. See `docs/remote-hub.md`.
+- See the usage of all your computers in one place, also on one that runs no agents. `usagestat hub pair` makes a computer the hub and prints a code; paste it into UsageStat Bar or `usagestat hub join` on another. A Claude or Codex account used on several computers shows once, with its newest limits, and log costs are added up. The hub has its own HTTPS on port 6738, which is closed until you pair a computer and serves nothing else. See `docs/remote-hub.md`.
 - Two or more named Claude, Codex, Gemini or Amp sources without a plain one now get their local logs summarized.
 
 ## 2.5.0 - 2026-12-19

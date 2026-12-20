@@ -118,7 +118,7 @@ pub fn control_key_file() -> Result<PathBuf, PathError> {
     Ok(private_state_dir()?.join("daemon-control-key"))
 }
 
-/// Names, roles and token hashes of the clients of this machine's hub.
+/// This machine's hub: its peers with their token hashes, and open pairing codes.
 pub fn hub_clients_file() -> Result<PathBuf, PathError> {
     Ok(private_state_dir()?.join("hub-clients.json"))
 }

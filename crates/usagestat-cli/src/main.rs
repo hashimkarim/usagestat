@@ -637,7 +637,7 @@ fn run_cli() -> Result<()> {
         return dashboard::run(*url, *bind, json);
     }
     if let Some(Command::Hub { command }) = &cli.command {
-        return hub::run(command);
+        return hub::run(command, cli.config.as_deref());
     }
     if let Some(Command::Daemon { command }) = &cli.command {
         return daemon::run(command, cli.config.as_deref(), &cli.plugin_dirs, json);

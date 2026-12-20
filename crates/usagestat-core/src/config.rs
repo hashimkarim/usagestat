@@ -35,6 +35,10 @@ pub struct AppConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub sync: Option<crate::sync::SyncConfig>,
+    /// Optional settings of this machine's hub, checked by `hub::HubConfig::parse`
+    /// so that a mistake there does not stop the daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<toml::Value>,
     /// Daily download of newer model prices. Unset means on; `false` keeps
     /// only the prices bundled with this release and any local override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +57,7 @@ impl Default for AppConfig {
             hooks: Vec::new(),
             budgets: Vec::new(),
             sync: None,
+            hub: None,
             pricing_updates: None,
             icon_updates: None,
         }

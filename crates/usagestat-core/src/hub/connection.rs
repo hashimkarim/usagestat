@@ -1,19 +1,28 @@
-//! Where this machine reports its usage. The CLI writes the connection, the
-//! daemon uses it and writes the status, so neither overwrites the other.
+//! The hub this machine has joined. The CLI writes the connection, the daemon
+//! uses it and writes the status, so neither overwrites the other.
+use super::address::Address;
+use super::clients::Access;
 use super::sha256_hex;
 use crate::{paths, storage};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
-    /// From `base_url`.
-    pub url: String,
+    pub hub_id: String,
+    pub hub_name: String,
+    /// The hub's certificate, for its own port.
+    pub pin: String,
+    pub addresses: Vec<Address>,
     pub token: String,
-    /// Connecting again is a new connection, even with the same token.
+    /// What the hub calls this computer.
+    pub name: String,
+    pub access: BTreeSet<Access>,
+    /// Joining again is a new connection, even with the same token.
     pub saved_at: DateTime<Utc>,
     /// Send a last report, then forget this connection.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -29,6 +38,9 @@ pub struct ConnectionStatus {
     pub sequence: u64,
     #[serde(default)]
     pub last_success: Option<DateTime<Utc>>,
+    /// The address that worked last.
+    #[serde(default)]
+    pub address: Option<String>,
     /// Since the last success. Fit to show; never holds the token.
     #[serde(default)]
     pub last_error: Option<String>,
@@ -76,12 +88,7 @@ impl Connection {
 
     /// Names this connection without revealing its token.
     pub fn id(&self) -> String {
-        sha256_hex(format!("{}\0{}\0{}", self.url, self.token, self.saved_at).as_bytes())[..16]
-            .to_string()
-    }
-
-    pub fn report_url(&self) -> String {
-        format!("{}/v1/hub/report", self.url)
+        sha256_hex(format!("{}\0{}", self.token, self.saved_at).as_bytes())[..16].to_string()
     }
 }
 
@@ -93,6 +100,35 @@ impl ConnectionStatus {
     pub fn save(&self) -> io::Result<()> {
         let text = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
         storage::write_atomic(&status_path().map_err(io::Error::other)?, text.as_bytes())
+    }
+}
+
+/// The state of the hub's own port. The daemon writes it for `usagestat hub`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortStatus {
+    /// Where the port is open.
+    #[serde(default)]
+    pub open: Option<std::net::SocketAddr>,
+    /// Why it is closed although the hub is in use.
+    #[serde(default)]
+    pub problem: Option<String>,
+}
+
+impl PortStatus {
+    fn file() -> io::Result<PathBuf> {
+        Ok(paths::data_dir()
+            .map_err(io::Error::other)?
+            .join("hub-port-status.json"))
+    }
+
+    pub fn load() -> io::Result<Option<Self>> {
+        load(Self::file()?)
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let text = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
+        storage::write_atomic(&Self::file()?, text.as_bytes())
     }
 }
 
@@ -119,6 +155,9 @@ pub fn base_url(text: &str) -> Result<String, &'static str> {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => authority.split(':').next().unwrap_or_default(),
     };
+    if host.is_empty() {
+        return Err("the address has no host");
+    }
     if plain && !matches!(host, "127.0.0.1" | "::1") {
         return Err("plain http:// is allowed only for 127.0.0.1 and [::1]; use https://");
     }
@@ -147,6 +186,7 @@ mod tests {
             "hub.example",
             "ftp://hub.example",
             "https://",
+            "https://:6738",
             "http://hub.example",
             "http://127.0.0.1.example",
             "http://127.0.0.1@hub.example",

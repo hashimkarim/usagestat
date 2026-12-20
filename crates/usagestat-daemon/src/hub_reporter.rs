@@ -1,14 +1,12 @@
-//! Reports this machine's own usage to a remote hub, if `usagestat hub connect`
-//! named one. Sends what the daemon already knows; a report never starts a
+//! Reports this machine's own usage to the hub it has joined with `usagestat hub
+//! join`. Sends what the daemon already knows; a report never starts a
 //! provider check or a log scan.
 use crate::{AppState, hub, local_usage_cache};
-use anyhow::{Context, Result};
 use chrono::Utc;
-use reqwest::{StatusCode, blocking::Client, redirect::Policy};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use usagestat_core::hub::{Connection, ConnectionStatus, base_url};
+use usagestat_core::hub::{Access, Connection, ConnectionStatus, Link};
 use usagestat_core::storage::Watched;
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
@@ -29,7 +27,7 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
             .unwrap_or_default();
         let mut due = Instant::now();
         let mut retry = FIRST_RETRY;
-        let mut current: Option<(Connection, Client)> = None;
+        let mut current: Option<(Connection, Link)> = None;
         let mut file = Watched::default();
         while !shutdown.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_secs(1));
@@ -41,6 +39,8 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
                         continue;
                     }
                 };
+            // One that may only view has nothing to send.
+            let saved = saved.filter(|saved| saved.access.contains(&Access::Report));
             let Some(saved) = saved else {
                 current = None;
                 continue;
@@ -53,11 +53,12 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
                     status.connection = saved.id();
                     status.last_success = None;
                     status.last_error = None;
+                    status.address = None;
                 }
-                current = match client(&saved) {
-                    Ok(client) => Some((saved, client)),
+                current = match Link::new(&saved.pin) {
+                    Ok(link) => Some((saved, link)),
                     Err(error) => {
-                        fail(&mut status, &error.to_string());
+                        fail(&mut status, &error);
                         None
                     }
                 };
@@ -66,13 +67,13 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
                     continue;
                 }
             }
-            let Some((connection, client)) = &current else {
+            let Some((connection, link)) = &current else {
                 continue;
             };
             if Instant::now() < due || !(connection.leaving || ready(&state)) {
                 continue;
             }
-            match send(&state, client, connection, &mut status) {
+            match send(&state, link, connection, &mut status) {
                 Ok(()) => {
                     due = Instant::now() + EVERY;
                     retry = FIRST_RETRY;
@@ -112,20 +113,6 @@ fn save(status: &ConnectionStatus) {
     }
 }
 
-fn client(connection: &Connection) -> Result<Client> {
-    // The file can be edited by hand; never send the token somewhere unsafe.
-    let url = base_url(&connection.url).map_err(anyhow::Error::msg)?;
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut client = Client::builder()
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(30))
-        .user_agent(concat!("usagestat/", env!("CARGO_PKG_VERSION")));
-    if url.starts_with("http://") {
-        client = client.no_proxy();
-    }
-    client.build().context("create the hub client")
-}
-
 /// The first report waits for every provider and log source to be read once, so
 /// a restart does not replace good numbers with a partial view.
 fn ready(state: &Mutex<AppState>) -> bool {
@@ -138,7 +125,7 @@ fn ready(state: &Mutex<AppState>) -> bool {
 
 fn send(
     state: &Mutex<AppState>,
-    client: &Client,
+    link: &Link,
     connection: &Connection,
     status: &mut ConnectionStatus,
 ) -> Result<(), Refusal> {
@@ -150,60 +137,44 @@ fn send(
     // Saved first: a crash after sending must not reuse the number.
     status.sequence = report.sequence;
     save(status);
-    let reply = client
-        .put(connection.report_url())
-        .bearer_auth(&connection.token)
-        .json(&report)
-        .send()
+    let reply = link
+        .send(
+            &connection.addresses,
+            status.address.as_deref(),
+            "/v1/hub/report",
+            |client, url| client.put(url).bearer_auth(&connection.token).json(&report),
+        )
         .map_err(|error| Refusal {
-            message: if error.is_timeout() {
-                "the hub did not answer in time".into()
-            } else {
-                // Without the URL: reqwest's own text repeats it.
-                format!("the hub cannot be reached: {}", cause(&error.without_url()))
-            },
+            message: error.message,
             temporary: true,
         })?;
-    let code = reply.status();
-    if code == StatusCode::NO_CONTENT {
+    status.address = Some(reply.address.clone());
+    if reply.status == 204 {
         return Ok(());
     }
-    let body: serde_json::Value = reply.json().unwrap_or_default();
-    Err(refusal(
-        code.as_u16(),
-        body["error"].as_str().unwrap_or_default(),
-    ))
-}
-
-/// The innermost reason, such as "connection refused" or a certificate error.
-fn cause(error: &dyn std::error::Error) -> String {
-    let mut error = error;
-    while let Some(source) = error.source() {
-        error = source;
-    }
-    error.to_string()
+    Err(refusal(reply.status, reply.error()))
 }
 
 fn refusal(status: u16, code: &str) -> Refusal {
     let temporary = matches!(status, 502..=504);
     let message = match (status, code) {
         (401, "invalid_token") => {
-            "the hub does not accept this token; create one with `usagestat hub token add` on the hub".into()
+            "the hub no longer knows this computer; run `usagestat hub pair` there and `usagestat hub join` here".into()
         }
-        (403, "wrong_role") => {
-            "this token can only read; create one on the hub with `--role report`".into()
+        (403, "access_denied") => {
+            "the hub lets this computer only view; pair it again without `--view-only` to send usage".into()
         }
         (404, "hub_disabled") => {
-            "the hub is off: it has no tokens, or its daemon does not listen on a loopback address".into()
+            "the hub is off: no computer is paired with it".into()
         }
         (400, "invalid_report") => {
             "the hub did not understand the report; update usagestat on the older of the two machines".into()
         }
         (409, "old_report") => {
-            "the hub has a newer report under this name; check this machine's clock and that no other machine uses its token".into()
+            "the hub has a newer report from this computer; check this computer's clock".into()
         }
         _ if temporary => format!("the hub is temporarily unavailable (HTTP {status})"),
-        _ => format!("no usagestat hub at this address (HTTP {status})"),
+        _ => format!("the hub did not accept the report (HTTP {status}); update usagestat on the older of the two machines"),
     };
     Refusal { message, temporary }
 }
@@ -215,12 +186,10 @@ mod tests {
     #[test]
     fn only_a_restarting_hub_is_retried_early() {
         for (status, code, temporary, says) in [
-            (401, "invalid_token", false, "token"),
-            (403, "wrong_role", false, "--role report"),
+            (401, "invalid_token", false, "hub join"),
+            (403, "access_denied", false, "--view-only"),
             (404, "hub_disabled", false, "off"),
-            (404, "", false, "no usagestat hub"),
-            (302, "", false, "no usagestat hub"),
-            (200, "", false, "no usagestat hub"),
+            (404, "not_found", false, "HTTP 404"),
             (502, "", true, "temporarily"),
             (503, "storage_unavailable", true, "temporarily"),
         ] {

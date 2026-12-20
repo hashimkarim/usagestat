@@ -23,17 +23,16 @@ lets the bar be built before the hub exists.
 
 ## Next Agent Prompt
 
-Status, 2026-12-20. Slices 1 to 5 are built with hand-copied tokens and an HTTPS proxy;
-slice 3 is on branch `t3/implement-remote-hub-bar` of `usagestat-bar`. None of it is
-released or pushed. The user then approved pairing and the plan in slices 7 to 10.
-The contract already describes slice 7, so the code is behind it until that is built.
+Status, 2026-12-20. Slices 1 to 5 are built. The daemon, CLI and core half of slice 7 is
+built in this repository, with `docs/remote-hub.md` rewritten for pairing; the bar half is on
+branch `t3/implement-remote-hub-bar` of `usagestat-bar`. Nothing is released or pushed.
 
 Pairing **replaces** the token commands and the address and token fields. Nothing was
 released, so there is nothing to migrate. Release only after slice 7, so that nobody
 learns the old setup. Releases still need the user's approval.
 
-Not checked yet: third-party panels, two real computers, a real tailnet, macOS and
-Windows, and the one-hour disk comparison of slice 4 against a real log folder.
+Not checked yet: third-party panels, two real computers, a tailnet between two computers,
+macOS and Windows, and the one-hour disk comparison of slice 4 against a real log folder.
 Update this section before ending your pass.
 
 - [x] [1. Account identity](slices/01-account-identity.md) (usagestat)

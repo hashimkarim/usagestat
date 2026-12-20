@@ -9,12 +9,16 @@ name = "usagestat_core"
 path = "src/lib.rs"
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 dirs.workspace = true
+getrandom.workspace = true
 process-wrap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 toml.workspace = true
@@ -26,3 +30,6 @@ signal-hook.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Console", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_System_WindowsProgramming", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+rcgen.workspace = true

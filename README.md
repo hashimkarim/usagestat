@@ -462,10 +462,10 @@ See [dashboard settings](docs/dashboard-settings.md) and
 
 ### Usage on another computer
 
-A computer without agents, such as a laptop, can show the usage of one that has them,
-over HTTPS and with a token. Several agent machines can report to the same hub, which
-shows each Claude and Codex account once and adds up costs. See
-[remote hub](docs/remote-hub.md).
+One computer can be a hub that combines the usage of the others and shows it on each of
+them, also on a laptop that runs no agents. `usagestat hub pair` prints a code to paste on
+the other computer; there is no certificate or proxy to set up. Each Claude and Codex account
+shows once and costs are added up. See [remote hub](docs/remote-hub.md).
 
 ### Event hooks
 
@@ -537,8 +537,8 @@ Endpoints in the source checkout:
   `GET /v1/local-usage/:source/whatif?model=…&days=…&from=…`
 - `GET /v1/local-usage/:source/recent` (the last month in local days, from memory)
 - `GET /metrics` (Prometheus; see the [Grafana dashboard](docs/grafana/README.md))
-- `GET /v1/hub/snapshot` and `PUT /v1/hub/report` (opt-in, token required; see the
-  [remote hub](docs/remote-hub.md))
+- `POST /v1/hub/pair`, `GET /v1/hub/snapshot` and `PUT /v1/hub/report` (opt-in, pairing
+  required; also on the hub's own HTTPS port 6738; see the [remote hub](docs/remote-hub.md))
 - `GET /v0/management/quota-scheduler/status` (opt-in, management key required)
 
 See [CLI documentation](docs/cli.md) for usage/history exports and daemon controls.

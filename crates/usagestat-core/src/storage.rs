@@ -334,6 +334,21 @@ pub fn exclusive_lock(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// `exclusive_lock`, for short changes that another process may be making too.
+pub fn wait_for_lock(path: &Path, patience: Duration) -> io::Result<File> {
+    let deadline = Instant::now() + patience;
+    loop {
+        match exclusive_lock(path) {
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -32,6 +32,7 @@ mod history;
 mod hooks;
 mod http_request;
 mod hub;
+mod hub_listener;
 mod hub_reporter;
 mod icon_catalog;
 mod local_usage;
@@ -214,8 +215,11 @@ fn main() -> Result<()> {
     state.lock().expect("app state poisoned").hub = Some(Arc::new(hub::HubApi::new(
         paths::hub_clients_file()?,
         paths::data_dir()?.join("hub"),
+        config_path.clone(),
+        &config,
         listener.local_addr()?.ip().is_loopback(),
     )));
+    hub_listener::start(Arc::clone(&state), Arc::clone(&shutdown));
     let ingestion_worker = run_usage
         .as_ref()
         .map(|api| api.start(Arc::clone(&shutdown)));
@@ -604,6 +608,7 @@ fn handle_connection(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let mut shutdown_after_response = None;
+    let from = stream.peer_addr().ok().map(|address| address.ip());
     let hub = state.lock().expect("app state poisoned").hub.clone();
     let body = |request: &http_request::Request| match &hub {
         Some(hub) if hub::HubApi::handles(&request.path) => hub.body(request),
@@ -618,7 +623,7 @@ fn handle_connection(
         }
         Ok(request) if hub::HubApi::handles(&request.path) => hub.as_ref().map_or_else(
             || hub::error(404, "hub_disabled"),
-            |hub| hub.route(&request, &state),
+            |hub| hub.route(&request, &state, hub::Via::Main, from),
         ),
         Ok(request) if settings::SettingsApi::handles(&request.path) => {
             let api = state.lock().expect("app state poisoned").settings.clone();

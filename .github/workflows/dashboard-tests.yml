@@ -37,8 +37,8 @@ jobs:
           node-version: '24'
       - name: Select qualified Rust toolchain
         run: rustup default 1.89.0
-      - name: Build daemon for HTTP integration tests
-        run: cargo build --locked -p usagestat-daemon
+      - name: Build daemon and CLI for HTTP integration tests
+        run: cargo build --locked -p usagestat-daemon -p usagestat-cli
       - run: node --test crates/usagestat-daemon/tests/*.test.cjs
       - name: Test owned service update synchronization
         run: |

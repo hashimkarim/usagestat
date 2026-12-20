@@ -1,14 +1,22 @@
 //! Remote hub: usage readings that can leave the machine they were taken on.
-//! `specs/remote-hub/contract.md` owns the formats and rules. Everything here
-//! is pure; the daemon owns tokens, files and HTTP.
+//! `specs/remote-hub/contract.md` owns the formats and rules. The daemon serves
+//! the hub; the daemon and the CLI share `Link` to reach one.
+mod address;
 mod clients;
 mod combine;
 mod connection;
+mod identity;
+mod link;
+mod pairing;
 mod report;
 
-pub use clients::{Client, Clients, Role};
+pub use address::{Address, HubConfig, Trust};
+pub use clients::{Access, Clients, Peer};
 pub use combine::{Hub, snapshot};
-pub use connection::{Connection, ConnectionStatus, base_url};
+pub use connection::{Connection, ConnectionStatus, PortStatus, base_url};
+pub use identity::{Identity, machine_id, random_hex};
+pub use link::{Link, Reply, Unreachable};
+pub use pairing::{HubInfo, PairAnswer, PairError, PairRequest, PairingCode, PeerInfo, PeerKind};
 pub use report::{CostRow, Machine, MergeError, REPORT_SCHEMA, Reading, Report, Source};
 
 use crate::model::ProviderState;
@@ -20,8 +28,6 @@ use std::collections::BTreeSet;
 
 /// Providers whose logs the daemon reads itself, so their costs can be added up.
 pub const COST_PROVIDERS: &[&str] = &["claude", "codex", "gemini", "amp"];
-/// The hub's own machine ID. No token may use it.
-pub const HUB_MACHINE: &str = "hub";
 
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -65,7 +71,48 @@ pub fn is_machine_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| valid(byte) || byte == b'_' || byte == b'-')
-        && name != HUB_MACHINE
+}
+
+/// A permanent machine ID. Also makes it safe as a file name.
+pub fn is_machine_id(id: &str) -> bool {
+    id.len() == 32 && is_lower_hex(id)
+}
+
+/// A host name as a machine name.
+pub fn machine_name(host: &str) -> String {
+    let name: String = host
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | '0'..='9' | '-' | '_' => c,
+            _ => '-',
+        })
+        .collect();
+    let name: String = name
+        .trim_start_matches(['-', '_'])
+        .chars()
+        .take(64)
+        .collect();
+    if name.is_empty() {
+        "computer".into()
+    } else {
+        name
+    }
+}
+
+/// `name`, or `name-2`, `name-3` and so on if it is taken.
+pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2..)
+        .map(|count: usize| {
+            let suffix = format!("-{count}");
+            format!("{}{suffix}", &name[..name.len().min(64 - suffix.len())])
+        })
+        .find(|name| !taken(name))
+        .expect("there is always a free number")
 }
 
 /// What the collector knows about a line that the line itself does not say.
@@ -284,11 +331,28 @@ mod tests {
     }
 
     #[test]
-    fn machine_names_are_safe_file_names_and_hub_is_reserved() {
-        for name in ["agent-1", "a", "0_x", &"a".repeat(64)] {
+    fn machine_names_come_from_host_names_and_stay_different() {
+        for (host, name) in [
+            ("My Mac.local", "my-mac-local"),
+            ("--x", "x"),
+            ("é", "computer"),
+            (&"a".repeat(70), &"a".repeat(64)),
+        ] {
+            assert_eq!(machine_name(host), name);
+            assert!(is_machine_name(name));
+        }
+        let long = "a".repeat(64);
+        let second = unique_name(&long, |name| name == long);
+        assert!(is_machine_name(&second) && second.ends_with("a-2"));
+        assert_eq!(unique_name("x", |name| name != "x-3"), "x-3");
+    }
+
+    #[test]
+    fn machine_names_are_plain() {
+        for name in ["agent-1", "a", "0_x", "hub", &"a".repeat(64)] {
             assert!(is_machine_name(name), "{name}");
         }
-        for name in ["", "hub", "Agent", "-a", "a/b", "..", "é", &"a".repeat(65)] {
+        for name in ["", "Agent", "-a", "a/b", "..", "é", &"a".repeat(65)] {
             assert!(!is_machine_name(name), "{name}");
         }
     }

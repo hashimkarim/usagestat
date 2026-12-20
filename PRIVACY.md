@@ -72,15 +72,15 @@ responses, tool payloads and credentials. Disable forwarding in its configuratio
 to stop future delivery. This does not delete records already delivered to
 another system, which is controlled by that system's operator.
 
-If you connect this machine to a remote hub with `usagestat hub connect`, the daemon
-sends it a report every five minutes, to the address you gave and nowhere else. A
-report holds the readings of your enabled providers as UsageStat displays them
+If you join a remote hub with `usagestat hub join`, this machine tells it its host name and
+a random machine ID. The daemon then sends it a report every five minutes, only to the
+addresses that the pairing code or the hub itself named. A report holds the readings of your enabled providers as UsageStat displays them
 (names, plans, limits, reset times, messages), daily token counts and costs from local
 logs, and for Claude and Codex a hash of the account and organization or workspace
 IDs, so that the hub can tell which machines share an account. Such a hash is a
 pseudonym, not anonymous. Reports exclude credentials, prompts, session identifiers,
 project names and paths, except where a provider's own displayed text contains them,
-such as an account email. `usagestat hub disconnect` stops it.
+such as an account email. `usagestat hub leave` stops it.
 
 Downloading releases, installing/updating packages, following provider links and
 opening this policy can contact GitHub, package registries or provider websites.
@@ -136,10 +136,12 @@ of those credentials does not protect every general read route. Account usage
 and history returned by general routes can themselves be sensitive even where
 raw saved credential fields are not returned.
 
-The optional remote hub routes under `/v1/hub/` answer only to tokens you create with
-`usagestat hub token add`, and only while the daemon listens on loopback. A read token
-shows its holder the displayed usage of the hub and of every machine that reports to
-it. The hub stores token hashes, not tokens.
+`usagestat hub pair` makes a computer a hub, which opens TCP port 6738 on all network
+interfaces unless you configure otherwise. The port uses HTTPS and serves only the hub
+routes under `/v1/hub/`. It is closed until a code exists, and again when no computer is
+paired and no code is waiting. The routes answer only to paired computers. Each of them can
+see the displayed usage of the hub and of every machine that reports to it. The hub stores
+hashes of their tokens and of pairing codes, not the tokens or codes.
 
 ## Retention and deletion
 
@@ -153,7 +155,7 @@ access to their original sources.
 
 A hub keeps one file for each reporting machine, with its latest report, in the `hub`
 folder of the data directory. It stops showing usage older than 30 days, and deletes a
-machine's file once its token has been removed. The hub's own file stays until you
+machine's file once you remove the machine with `usagestat hub remove`. The hub's own file stays until you
 delete it.
 
 Optional SDK run ingestion has its own expiry/retention rules (30 days by

@@ -176,7 +176,7 @@ pub struct Machine {
     pub last_report_at: DateTime<Utc>,
     #[serde(default, rename = "final")]
     pub is_final: bool,
-    /// `Client::token_id` of the token that signed this machine off.
+    /// `Peer::token_id` of the token that signed this machine off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     final_token: Option<String>,
     pub(super) readings: Vec<Kept>,
@@ -204,6 +204,11 @@ impl Machine {
             .max(self.sequence + 1)
     }
 
+    /// Whether this token sent its machine's last report.
+    pub fn signed_off(&self, token_id: &str) -> bool {
+        self.final_token.as_deref() == Some(token_id)
+    }
+
     /// Accept a report sent with this token.
     pub fn receive(
         &mut self,
@@ -212,7 +217,7 @@ impl Machine {
         now: DateTime<Utc>,
     ) -> Result<(), MergeError> {
         let repeat = report.is_final && report.sequence == self.sequence;
-        if self.final_token.as_deref() == Some(token_id) && !repeat {
+        if self.signed_off(token_id) && !repeat {
             return Err(MergeError::SignedOff);
         }
         self.merge(report, now)?;

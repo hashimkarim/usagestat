@@ -28,6 +28,7 @@ hmac = "0.12"
 log = "0.4"
 pbkdf2 = "0.12"
 process-wrap = { version = "10", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider", "socks"] }
 rquickjs = "0.11"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
