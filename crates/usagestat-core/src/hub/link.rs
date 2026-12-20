@@ -42,11 +42,13 @@ pub struct Unreachable {
 pub struct Link {
     pinned: Client,
     system: Client,
+    /// For plain HTTP to this computer, which must not pass through a proxy.
+    local: Client,
 }
 
 impl Link {
     pub fn new(pin: &str) -> Result<Self, String> {
-        let build = |pin: Option<&str>| -> Result<Client, String> {
+        let build = |pin: Option<&str>, direct: bool| -> Result<Client, String> {
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let _ = provider.as_ref().clone().install_default();
             let mut client = Client::builder()
@@ -64,14 +66,18 @@ impl Link {
                         provider,
                     }))
                     .with_no_client_auth();
-                // Straight to the hub: these are mostly addresses a proxy cannot reach.
-                client = client.tls_backend_preconfigured(tls).no_proxy();
+                client = client.tls_backend_preconfigured(tls);
+            }
+            if direct {
+                client = client.no_proxy();
             }
             client.build().map_err(|error| error.to_string())
         };
         Ok(Self {
-            pinned: build(Some(pin))?,
-            system: build(None)?,
+            // Mostly addresses that a proxy cannot reach.
+            pinned: build(Some(pin), true)?,
+            system: build(None, false)?,
+            local: build(None, true)?,
         })
     }
 
@@ -91,6 +97,7 @@ impl Link {
         for address in order {
             let client = match address.trust {
                 Trust::Pin => &self.pinned,
+                Trust::Ca if address.url.starts_with("http://") => &self.local,
                 Trust::Ca => &self.system,
             };
             let request = request(client, format!("{}{path}", address.url));
@@ -111,6 +118,7 @@ impl Link {
     }
 }
 
+#[derive(Debug, PartialEq)]
 enum Problem {
     Silent(String),
     /// Something answered, but not the hub.
@@ -119,45 +127,61 @@ enum Problem {
 
 fn attempt(address: &Address, request: RequestBuilder) -> Result<Reply, Problem> {
     let reply = request.send().map_err(|error| {
-        Problem::Silent(if error.is_timeout() {
-            "no answer in time".into()
+        if error.is_timeout() {
+            return Problem::Silent("no answer in time".into());
+        }
+        // Without the URL: the address is named already.
+        let error = error.without_url();
+        let cause = innermost(&error);
+        if cause.is::<rustls::Error>() {
+            Problem::Other(cause.to_string())
         } else {
-            // Without the URL: the address is named already.
-            cause(&error.without_url())
-        })
+            Problem::Silent(cause.to_string())
+        }
     })?;
     let status = reply.status().as_u16();
     let body: Option<Value> = reply.json().ok();
+    judge(address, status, body)
+}
+
+/// Whether an answer came from the hub. Only the hub has the pinned certificate,
+/// but a proxy, or a stranger's page, can answer at any other address.
+fn judge(address: &Address, status: u16, body: Option<Value>) -> Result<Reply, Problem> {
     let from_hub = match status {
         204 => true,
         200 => body.is_some(),
         _ => body.as_ref().is_some_and(|body| body["error"].is_string()),
     };
-    if matches!(status, 502..=504) && !from_hub {
-        return Err(Problem::Other(format!(
-            "temporarily unavailable (HTTP {status})"
-        )));
+    if from_hub || address.trust == Trust::Pin {
+        return Ok(Reply {
+            status,
+            body: body.unwrap_or_default(),
+            address: address.url.clone(),
+        });
     }
-    // Only the hub has the pinned certificate, whatever it says.
-    if !from_hub && address.trust == Trust::Ca {
-        return Err(Problem::Other(format!(
-            "no usagestat hub at this address (HTTP {status})"
-        )));
-    }
-    Ok(Reply {
-        status,
-        body: body.unwrap_or_default(),
-        address: address.url.clone(),
-    })
+    Err(Problem::Other(if matches!(status, 502..=504) {
+        format!("temporarily unavailable (HTTP {status})")
+    } else {
+        format!("no usagestat hub at this address (HTTP {status})")
+    }))
 }
 
-/// The innermost reason, such as "connection refused" or a certificate error.
-fn cause(error: &dyn std::error::Error) -> String {
+/// Such as "connection refused" or a certificate error.
+fn innermost<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> &'a (dyn std::error::Error + 'static) {
     let mut error = error;
-    while let Some(source) = error.source() {
-        error = source;
+    loop {
+        // An I/O error does not name the error it carries as its source.
+        let carried = error
+            .downcast_ref::<std::io::Error>()
+            .and_then(|error| error.get_ref())
+            .map(|carried| carried as &(dyn std::error::Error + 'static));
+        match carried.or_else(|| error.source()) {
+            Some(inner) => error = inner,
+            None => return error,
+        }
     }
-    error.to_string()
 }
 
 /// Accepts one certificate and nothing else, also not one the system trusts.

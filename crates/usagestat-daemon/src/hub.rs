@@ -53,11 +53,10 @@ struct Settings {
 
 impl Settings {
     fn new(modified: Option<SystemTime>, config: &AppConfig) -> Self {
-        let name = config.sync.clone().unwrap_or_default().machine_name();
         Self {
             modified,
             hub: HubConfig::parse(config.hub.as_ref()),
-            name: hub::machine_name(&name),
+            name: hub::computer_name(config.sync.as_ref()),
         }
     }
 }
@@ -361,6 +360,10 @@ impl HubApi {
     /// Delete what removed machines reported, also when nobody asks the hub for
     /// anything any more.
     pub fn tidy(&self) {
+        // Not a hub: nothing to delete, and no need for a machine ID yet.
+        if self.saved_clients().is_none() {
+            return;
+        }
         if let Ok(id) = self.id() {
             let mut machines = self.machines.lock().unwrap_or_else(|e| e.into_inner());
             self.forget_removed(&mut machines, &id);

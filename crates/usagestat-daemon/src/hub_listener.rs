@@ -23,6 +23,8 @@ const MAX_FROM_ONE_ADDRESS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(10);
 /// The same for a report, which can be large, from a machine with a valid token.
 const REPORT_DEADLINE: Duration = Duration::from_secs(60);
+/// How long to leave a port that could not be opened, unless something changed.
+const RETRY: Duration = Duration::from_secs(5);
 const NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 struct Port {
@@ -42,11 +44,12 @@ pub fn start(state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
         let mut port: Option<Port> = None;
         let mut status = None;
         let mut checked: Option<Instant> = None;
+        let mut failed = None;
         while !shutdown.load(Ordering::SeqCst) {
             if checked.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                 checked = Some(Instant::now());
                 hub.tidy();
-                let problem = update(&hub, &mut port).err();
+                let problem = update(&hub, &mut port, &mut failed).err();
                 let now = PortStatus {
                     open: port.as_ref().and_then(|p| p.listener.local_addr().ok()),
                     problem,
@@ -93,8 +96,15 @@ fn report(status: &PortStatus) {
     }
 }
 
+/// A failed try to open the port, with the settings it was made with.
+type Failed = (Instant, (SocketAddr, Option<SystemTime>), String);
+
 /// Open or close the port to match the settings and whoever may connect.
-fn update(hub: &HubApi, port: &mut Option<Port>) -> Result<(), String> {
+fn update(
+    hub: &HubApi,
+    port: &mut Option<Port>,
+    failed: &mut Option<Failed>,
+) -> Result<(), String> {
     if !hub.wanted() {
         *port = None;
         return Ok(());
@@ -113,17 +123,36 @@ fn update(hub: &HubApi, port: &mut Option<Port>) -> Result<(), String> {
     }
     // Closed before the new one opens: both may want the same port.
     *port = None;
+    if let Some((at, tried, problem)) = failed
+        && *tried == (listen, certificate)
+        && at.elapsed() < RETRY
+    {
+        return Err(problem.clone());
+    }
+    match open(listen, certificate) {
+        Ok(opened) => {
+            *failed = None;
+            *port = Some(opened);
+            Ok(())
+        }
+        Err(problem) => {
+            *failed = Some((Instant::now(), (listen, certificate), problem.clone()));
+            Err(problem)
+        }
+    }
+}
+
+fn open(listen: SocketAddr, certificate: Option<SystemTime>) -> Result<Port, String> {
     let tls = tls()?;
     let listener = TcpListener::bind(listen)
         .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
         .map_err(|error| format!("{listen} cannot be opened: {error}. `listen` under [hub] in config.toml chooses another port"))?;
-    *port = Some(Port {
+    Ok(Port {
         asked: listen,
         certificate,
         listener,
         tls,
-    });
-    Ok(())
+    })
 }
 
 fn tls() -> Result<Arc<ServerConfig>, String> {

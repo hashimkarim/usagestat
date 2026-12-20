@@ -101,6 +101,25 @@ pub fn machine_name(host: &str) -> String {
     }
 }
 
+/// What this computer calls itself: `machine` under `[sync]`, else its host name.
+pub fn computer_name(sync: Option<&crate::sync::SyncConfig>) -> String {
+    let name = sync.cloned().unwrap_or_default().machine_name();
+    // Its fallback. macOS has neither a HOSTNAME for services nor /etc/hostname.
+    #[cfg(unix)]
+    let name = if name == "this-machine" {
+        let mut buffer = [0_u8; 256];
+        let found = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len() - 1) } == 0;
+        let length = buffer.iter().position(|byte| *byte == 0).unwrap_or(0);
+        match std::str::from_utf8(&buffer[..length]) {
+            Ok(host) if found && !host.is_empty() => host.to_string(),
+            _ => name,
+        }
+    } else {
+        name
+    };
+    machine_name(&name)
+}
+
 /// `name`, or `name-2`, `name-3` and so on if it is taken.
 pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {

@@ -80,6 +80,7 @@ fn only_the_paired_hub_with_its_own_key_receives_a_request() {
         let error = ask(&link, std::slice::from_ref(&address)).unwrap_err();
         assert!(error.message.contains(&address.url), "{error:?}");
         assert!(!error.message.contains("fixture-token"));
+        assert!(!error.silent, "something else answered: {error:?}");
         assert_eq!(heard.recv().unwrap(), "", "nothing was sent");
     }
 
@@ -116,4 +117,27 @@ fn a_dead_address_costs_three_seconds_and_the_one_that_worked_comes_first() {
     })
     .unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn an_answer_that_is_not_from_a_hub_is_told_apart() {
+    let at = |trust| Address {
+        url: "https://hub.example".into(),
+        trust,
+    };
+    let error = Some(serde_json::json!({"error": "invalid_token"}));
+    for (status, body, says) in [
+        (404, None, "no usagestat hub at this address (HTTP 404)"),
+        (302, None, "no usagestat hub at this address (HTTP 302)"),
+        (200, None, "no usagestat hub at this address (HTTP 200)"),
+        (502, None, "temporarily unavailable (HTTP 502)"),
+        (504, Some(Value::Null), "temporarily unavailable (HTTP 504)"),
+    ] {
+        let judged = judge(&at(Trust::Ca), status, body.clone());
+        assert_eq!(judged.err(), Some(Problem::Other(says.into())));
+        assert!(judge(&at(Trust::Pin), status, body).is_ok());
+    }
+    for (status, body) in [(401, error.clone()), (503, error.clone()), (204, None)] {
+        assert_eq!(judge(&at(Trust::Ca), status, body).unwrap().status, status);
+    }
 }

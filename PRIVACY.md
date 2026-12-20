@@ -1,6 +1,6 @@
 # UsageStat privacy policy
 
-Effective date: 19 December 2026.
+Effective date: 20 December 2026.
 
 This policy applies to the UsageStat (`usagestat`) CLI, daemon, bundled provider
 plugins and local dashboard, including the `HashimKarim.UsageStat.Alpha` Windows

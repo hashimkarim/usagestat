@@ -88,7 +88,8 @@ authority) decides whether an address is right, so a stranger's device at a save
 private address receives nothing.
 
 The snapshot repeats the current addresses. Clients replace their saved list with it, so
-a peer that can still reach one address learns the others.
+a peer that can still reach one address learns the others. They ignore an empty list, which a
+hub sends while its settings are wrong or it has no network.
 
 ## Pairing
 

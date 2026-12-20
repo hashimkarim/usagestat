@@ -12,7 +12,6 @@ use usagestat_core::hub::{
     self, Access, Address, Clients, Connection, ConnectionStatus, HubConfig, Identity, Link,
     PairAnswer, PairRequest, PairingCode, PeerInfo, PeerKind, PortStatus, Trust,
 };
-use usagestat_core::sync::SyncConfig;
 use usagestat_core::{AppConfig, paths, storage};
 
 #[derive(Debug, Subcommand)]
@@ -278,7 +277,7 @@ fn join() -> Result<()> {
             known.hub_name
         );
     }
-    let name = hub::machine_name(&SyncConfig::default().machine_name());
+    let name = hub::computer_name(None);
     let token = hub::random_hex(32)?;
     let request = PairRequest::new(
         code.secret,
