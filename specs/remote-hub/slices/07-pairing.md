@@ -24,7 +24,7 @@ and token fields. Remove them; nothing was released.
 
 | Command | Does |
 |---|---|
-| `hub pair [--name N] [--view-only] [--address URL]…` | Create the certificate and ID if missing, save a code, wait until the daemon answers on the hub port with that certificate, then print. `--address` adds a `ca` address for good |
+| `hub pair [--name N] [--view-only] [--address URL]…` | Create the certificate and ID if missing, save a code, wait until the daemon answers on the hub port with that certificate, then print. `--address` adds an address for good, see the contract |
 | `hub join` | Read the code from standard input, pair, save, wait for the first report as `connect` does now |
 | `hub list`, `hub remove <name>` | Peers with access and date; withdraw one and delete what it reported |
 | `hub status` | On a hub: addresses, peers, any problem with the listener. On a peer: as now, with the address in use |
@@ -45,8 +45,9 @@ Without a running daemon `pair` says so and prints no code.
 - **Addresses.** Connecting a UDP socket sends nothing and shows which local address a route
   uses. Do it towards a public address, and towards `100.100.100.100` for Tailscale (accept
   only `100.64.0.0/10`). No interface listing, so Docker's bridges never appear.
-- **Config.** Optional `[hub]` in `config.toml`: `listen` (default `[::]:6737`, or `off` for
-  proxy-only) and `addresses`.
+- **Config.** Optional `[hub]` in `config.toml`: `listen` (default `0.0.0.0:6738`, or `off` for
+  proxy-only) and `addresses`, which `--address` also writes to. A malformed table closes
+  the port with a reason; it never falls back to the default.
 - `HUB_MACHINE` and the reserved name go. The hub's own record uses its ID.
 
 ## Bar
@@ -66,7 +67,7 @@ Without a running daemon `pair` says so and prints no code.
   code: exactly one wins. A repeat after a lost answer succeeds.
 - Wrong certificate: refused before the request is sent, also when it is in the system's
   trust store. Right certificate with a signature by another key: refused.
-- From another computer, `/v1/usage`, `/dashboard`, `/v1/settings` and `/health` on port 6737 are 404.
+- From another computer, `/v1/usage`, `/dashboard`, `/v1/settings` and `/health` on port 6738 are 404.
 - The port is closed before the first code, after it expires unused, and after the last peer goes.
 - With Docker running, a code lists no bridge address.
 - First address dead, second alive: the peer connects within 5 seconds and remembers it.

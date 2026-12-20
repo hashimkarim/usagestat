@@ -1,16 +1,16 @@
 {
-  "code": "usagestat-pair:eyJ2IjoxLCJzZWNyZXQiOiIwMDExMjIzMzQ0NTU2Njc3ODg5OWFhYmJjY2RkZWVmZiIsInBpbiI6IjVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWUiLCJhZGRyZXNzZXMiOlt7InVybCI6Imh0dHBzOi8vMTkyLjE2OC4xLjIwOjY3MzciLCJ0cnVzdCI6InBpbiJ9LHsidXJsIjoiaHR0cHM6Ly8xMDAuMTAxLjEwMi4xMDM6NjczNyIsInRydXN0IjoicGluIn1dfQ",
+  "code": "usagestat-pair:eyJ2IjoxLCJzZWNyZXQiOiIwMDExMjIzMzQ0NTU2Njc3ODg5OWFhYmJjY2RkZWVmZiIsInBpbiI6IjVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWU1ZTVlNWUiLCJhZGRyZXNzZXMiOlt7InVybCI6Imh0dHBzOi8vMTkyLjE2OC4xLjIwOjY3MzgiLCJ0cnVzdCI6InBpbiJ9LHsidXJsIjoiaHR0cHM6Ly8xMDAuMTAxLjEwMi4xMDM6NjczOCIsInRydXN0IjoicGluIn1dfQ",
   "content": {
     "v": 1,
     "secret": "00112233445566778899aabbccddeeff",
     "pin": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
     "addresses": [
       {
-        "url": "https://192.168.1.20:6737",
+        "url": "https://192.168.1.20:6738",
         "trust": "pin"
       },
       {
-        "url": "https://100.101.102.103:6737",
+        "url": "https://100.101.102.103:6738",
         "trust": "pin"
       }
     ]
@@ -36,11 +36,11 @@
       "version": "0.0.0-fixture",
       "addresses": [
         {
-          "url": "https://192.168.1.20:6737",
+          "url": "https://192.168.1.20:6738",
           "trust": "pin"
         },
         {
-          "url": "https://100.101.102.103:6737",
+          "url": "https://100.101.102.103:6738",
           "trust": "pin"
         }
       ]

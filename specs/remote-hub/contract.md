@@ -35,14 +35,16 @@ A hub is reached in two ways. Both serve only `/v1/hub/`, from any network.
 
 | | Own listener | Through a proxy |
 |---|---|---|
-| Address | `https://<ip>:6737` | An HTTPS origin the owner names, optionally with a path prefix |
+| Address | `https://<host>:6738` | An HTTPS origin the owner names, optionally with a path prefix |
 | `trust` | `pin` | `ca` |
 | Certificate | The hub's own, self-signed | One from an authority the client's system trusts |
-| In the hub | All interfaces, port 6737 by default | The daemon's existing loopback listener |
+| In the hub | All IPv4 interfaces, port 6738 by default (6737 is the development daemon's) | The daemon's existing loopback listener |
 
 - The own listener is open while the hub has a peer or an unused, unexpired code, and
   closed otherwise. On it every path outside `/v1/hub/` is a 404 with no body, and
   no other route of the daemon can be reached. It works whatever address the daemon's main listener has.
+- A closed port gives no reason. When nothing answers at any address, a client that is
+  pairing also says that the code may be older than 10 minutes.
 - Plain HTTP is accepted only for `127.0.0.1` and `[::1]`. Embedded credentials,
   queries and fragments in an address are rejected.
 - Clients do not follow redirects, so a token cannot be sent to another host.
@@ -70,7 +72,12 @@ A `ca` address uses the system's normal checks and ignores the pin.
 
 An address is `{url, trust}`. A hub lists the address of its default route, its
 Tailscale address if it has one, and those its owner adds. It never lists loopback,
-link-local, container or virtual machine networks on its own.
+link-local, container or virtual machine networks on its own. If its owner makes it
+listen on one address only, it lists that one and the added ones.
+
+The owner adds either `host` or `host:port`, which leads to the own listener (`pin`), or an
+`https://` URL, which leads to a proxy (`ca`). The first is for port forwarding and for
+cloud servers, which often do not know their public address.
 
 Clients try the address that worked last, then the others in order, and go on when one
 has not connected within 3 seconds or fails its certificate check. An answer from the
@@ -120,7 +127,8 @@ The answer, status 200, has the schema `usagestat.hub-paired.v1`:
 
 The peer makes the token and the hub keeps its SHA-256, so a lost answer is harmless: the
 same code with the same token and ID gets the same answer until the code expires.
-The peer saves the connection only after that answer.
+If that peer has been removed in the meantime, it gets `code_used`.
+The peer saves the connection only after that answer. Only a 200 uses up a code.
 
 `access` is a set. A bar gets `read`. A backend gets `read` and `report` unless the code
 was made with `--view-only`. A peer that does not want to send simply stops reporting.
@@ -142,9 +150,10 @@ Every request but pairing sends `Authorization: Bearer <token>`.
 | 400 | `invalid_pairing` | Malformed or oversized pairing request, or an unknown schema |
 | 401 | `invalid_code` | The hub does not know this code |
 | 409 | `code_used` | Another computer has used it |
+| 409 | `same_machine` | The peer has the hub's own machine ID: it is the hub, or a copy of it |
 | 410 | `code_expired` | Too old. Known for a day after it expires, then `invalid_code` |
 | 403 | `access_denied` | The code or token does not allow this |
-| 429 | `too_many_attempts` | More than 10 failed codes in a minute from one address |
+| 429 | `too_many_attempts` | More than 10 failed codes in a minute from one address. A correct code is never refused for this, since behind a proxy all computers share one address |
 | 401 | `invalid_token` | Missing, wrong or removed token |
 | 404 | `hub_disabled` | No peers and no known code |
 | 400 | `invalid_report` | Malformed, oversized or unknown report schema |
@@ -164,7 +173,7 @@ the HTTP status.
 |---|---|
 | `generatedAt` | When the hub built this response |
 | `hub` | `{id, name, version, addresses}` |
-| `machines[]` | `{id, name, lastReportAt, stale, hub}`; names are unique. The hub itself has `hub: true`, and is listed only if it collects usage |
+| `machines[]` | `{id, name, lastReportAt, stale, hub}`, the hub first, then by name; names are unique. The hub itself has `hub: true`, and is listed only if it collects usage |
 | `providers[]` | Entries in display order |
 | `costs` | Map from `providerId` to a cost summary |
 
@@ -301,8 +310,8 @@ for that machine, with two exceptions:
 Replacement is deliberate: a reinstalled agent that still has its logs would
 otherwise be counted twice. That needs the same machine ID, so a container whose logs
 outlive it must keep usagestat's private files too. A `final` report keeps the machine's
-costs for 30 days, removes its readings and disables its token: later reports get
-`invalid_token`, except a repeat of that last one. Pairing the same ID again makes the
+costs for 30 days, removes its readings and disables its token: later requests get
+`invalid_token`, except a repeat of that last report. Pairing the same ID again makes the
 machine active with its next report.
 
 ## Combining

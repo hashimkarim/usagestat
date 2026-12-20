@@ -7,11 +7,11 @@
     "version": "0.0.0-fixture",
     "addresses": [
       {
-        "url": "https://192.168.1.20:6737",
+        "url": "https://192.168.1.20:6738",
         "trust": "pin"
       },
       {
-        "url": "https://100.101.102.103:6737",
+        "url": "https://100.101.102.103:6738",
         "trust": "pin"
       }
     ]
