@@ -1,5 +1,7 @@
 //! Read one bounded HTTP request; every response closes its connection.
 use std::io::{self, BufRead, BufReader, Read};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
 const MAX_HEADER_BYTES: u64 = 16 * 1024;
 // Run-usage records are the largest bodies of any route that sets no limit.
@@ -54,6 +56,27 @@ pub fn read_request_with(
 ) -> Result<Request, Rejected> {
     let mut path = None;
     read(reader, &mut path, body).map_err(|_| Rejected { path })
+}
+
+/// After the answer, and once writing is shut down: read and drop what the client still sends,
+/// for a short while. Closing a socket with unread bytes resets the connection, and a client still
+/// sending a refused body would then lose the answer before it reads it.
+pub fn linger(mut stream: &TcpStream) {
+    const LONGEST: Duration = Duration::from_secs(2);
+    const MOST: usize = 4 * 1024 * 1024;
+    let started = Instant::now();
+    let mut buffer = [0_u8; 16 * 1024];
+    let mut read = 0;
+    while read < MOST {
+        let left = LONGEST.saturating_sub(started.elapsed());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => return,
+            Ok(count) => read += count,
+        }
+    }
 }
 
 fn route_path(target: &str) -> &str {

@@ -217,7 +217,9 @@ fn answer(
     stream.write_all(response.as_bytes())?;
     stream.conn.send_close_notify();
     stream.flush()?;
-    stream.sock.stream.shutdown(std::net::Shutdown::Write)
+    stream.sock.stream.shutdown(std::net::Shutdown::Write)?;
+    http_request::linger(&stream.sock.stream);
+    Ok(())
 }
 
 /// A connection that ends at one moment, however slowly the other side talks.

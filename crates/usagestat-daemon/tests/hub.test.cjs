@@ -213,6 +213,16 @@ test('an agent machine reports to the hub, which shows one account once and adds
   assert.ok(!fs.existsSync(hub.at('data/hub',machine('agent-1')+'.json')));
 });
 
+test('a client still sending a refused body gets the answer, not a reset',{timeout:90000},async t=>{
+  const d=await daemon(t);await d.start();
+  d.clients({[REPORT]:['agent-1','report']});
+  await until(async()=>(await d.get('/v1/hub/snapshot',REPORT)).status===403);
+  // Too large to accept: the hub answers before the body has arrived, and fetch stops at a reset.
+  const reply=await d.get('/v1/hub/report',REPORT,{method:'PUT',body:'x'.repeat(3*1024*1024)});
+  assert.equal(reply.status,400);
+  assert.deepEqual(await reply.json(),{error:'invalid_report'});
+});
+
 test('a code joins one computer, whose usage then appears on the hub',{timeout:180000},async t=>{
   const hub=await daemon(t,{sources:[['work','fixture-person-1','Max',42]]});
   const agent=await daemon(t,{sources:[['other','fixture-person-3','Team',5]]});

@@ -672,6 +672,7 @@ fn handle_connection(
     if let Some(shutdown) = shutdown_after_response {
         shutdown.store(true, Ordering::SeqCst);
     }
+    http_request::linger(&stream);
 }
 
 fn route(
