@@ -18,3 +18,8 @@ but the upstream revision contains no standalone license text. This distribution
 uses its Apache-2.0 option: the README declaration and the Apache Software
 Foundation's complete version 2.0 text are bundled together. No copyright notice
 has been invented or substituted.
+
+`asn1-rs-impl` 0.2.0 omits its license files from the crate archive; its upstream workspace root
+has both MIT and Apache-2.0 texts. It appears only because `cargo metadata` lists optional
+dependencies named through `?/` features (here rcgen's `x509-parser?/verify`), though the build
+never compiles it.
