@@ -456,7 +456,7 @@
       "id": "claude",
       "manifest": "plugins/claude/plugin.json",
       "entry": "plugins/claude/plugin.js",
-      "entrySha256": "6f7927bcb97880e2b517b322ae8e52aab42cd222d123e6587946fbbbec0e6e9e",
+      "entrySha256": "4ef89885568f7e28fe26cb6f5439ce50f18527af397063cb0e909740f4067e97",
       "declaredModes": [
         "oauth",
         "cli",
@@ -480,6 +480,7 @@
         "local/export collector"
       ],
       "hostCalls": [
+        "account.use",
         "ccusage.query",
         "command.run",
         "credentials.get",
@@ -711,7 +712,7 @@
       "id": "codex",
       "manifest": "plugins/codex/plugin.json",
       "entry": "plugins/codex/plugin.js",
-      "entrySha256": "1de6aef533646d4e043cce6c357988232f0ad64c3907a1afff9573233718d2b0",
+      "entrySha256": "1ba69e1510ceac10e553ba4e0318f6afab34a7fa2237fea717a52a1e5e2ecb40",
       "declaredModes": [
         "oauth",
         "local",
