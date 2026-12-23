@@ -164,7 +164,6 @@ def report(catalog: dict, source: dict, added: list[str], changed: list[str]) ->
         lines.append("If LiteLLM corrected an error rather than the provider changing its price, "
                      "edit the original entry instead and drop the dated one.")
         lines.append("")
-    lines.append("Check each price against the provider's own pricing page before merging.")
     return "\n".join(lines) + "\n"
 
 

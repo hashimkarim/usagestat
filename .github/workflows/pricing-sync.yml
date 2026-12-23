@@ -1,7 +1,8 @@
 name: Pricing catalog sync
 
-# Proposes newly published model prices from LiteLLM as a pull request.
-# Running daemons download pricing/models.json from main once it is merged.
+# Adds newly published model prices from LiteLLM straight to main once the
+# pricing tests pass. Running daemons download pricing/models.json from main.
+# A failed run opens (or comments on) an issue so it cannot go unnoticed.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -9,7 +10,7 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+  issues: write
 
 concurrency:
   group: pricing-sync
@@ -21,9 +22,10 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: never
-      BRANCH: pricing-sync
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -39,29 +41,38 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      # A pull request opened with the workflow token does not start other
-      # workflows, so the catalog is checked by the daemon's own tests here.
+      # A push made with the workflow token does not start other workflows,
+      # so the catalog is checked by the daemon's own tests here.
       - name: Check the catalog with the daemon's pricing tests
         if: steps.changes.outputs.changed == 'true'
         run: |
           rustup default 1.89.0
           cargo test -p usagestat-daemon pricing
-      - name: Open or update the pull request
+      - name: Commit to main
         if: steps.changes.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -C "$BRANCH"
-          git commit -am "Add model prices from LiteLLM"
-          git push --force origin "$BRANCH"
-          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
-            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/pricing.md"
-          else
-            gh pr create --head "$BRANCH" --base main \
-              --title "Add model prices from LiteLLM" --body-file "$RUNNER_TEMP/pricing.md"
-          fi
+          { echo "Add model prices from LiteLLM"; echo; cat "$RUNNER_TEMP/pricing.md"; } > "$RUNNER_TEMP/message"
+          git commit -a -F "$RUNNER_TEMP/message"
+          for attempt in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
       - name: Report prices that differ from the catalog
         if: always()
         run: test ! -f "$RUNNER_TEMP/pricing.md" || cat "$RUNNER_TEMP/pricing.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open an issue when the sync fails
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Pricing catalog sync is failing"
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The daily pricing sync failed: $RUN_URL. New model prices are not reaching main until it passes."
+          fi

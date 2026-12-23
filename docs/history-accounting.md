@@ -228,10 +228,11 @@ summaries, and saved daily estimates are repaired.
 A scheduled workflow (`.github/workflows/pricing-sync.yml`) runs
 `tools/pricing/sync_litellm.py`, which adds exact new model IDs from LiteLLM's
 public price list for the OpenAI and Anthropic families UsageStat reads, and
-opens a pull request. It never edits an existing entry: when LiteLLM's rate
-for a known model changes, it adds a period starting that day, listed in the
-pull request for review against the provider's pricing page (a LiteLLM
-correction should instead be fixed in the original entry).
+commits them to `main` once the daemon's pricing tests pass, so running daemons
+pick them up on their next catalog download. A failed scheduled run opens an
+issue. It never edits an existing entry: when LiteLLM's rate for a known model
+changes, it adds a period starting that day, listed in the commit message (a
+LiteLLM correction should instead be fixed in the original entry).
 
 Prices are matched to explicit model IDs (with optional snapshot-date suffixes).
 Unknown aliases remain unpriced. Sources:
